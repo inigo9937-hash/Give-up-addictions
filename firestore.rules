@@ -1,0 +1,295 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Reusable Helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidAddictionType(val) {
+      return val is string && val in ['TABACO', 'VAPER', 'ALCOHOL', 'OTRO'];
+    }
+
+    function isValidTreeStage(val) {
+      return val is string && val in ['SEMILLA', 'BROTE', 'ARBOL_JOVEN', 'ARBOL_MADURO'];
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 50 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
+             isValidAddictionType(data.addictionType) &&
+             data.dailyUnits is int && data.dailyUnits >= 0 && data.dailyUnits <= 200 &&
+             (data.dailyCostEur is float || data.dailyCostEur is int) && data.dailyCostEur >= 0 && data.dailyCostEur <= 500 &&
+             data.startDateMillis is int && data.startDateMillis > 0 &&
+             data.cleanDays is int && data.cleanDays >= 0 && data.cleanDays <= 36500 &&
+             data.currentStreak is int && data.currentStreak >= 0 && data.currentStreak <= 36500 &&
+             data.bestStreak is int && data.bestStreak >= 0 && data.bestStreak <= 36500 &&
+             isValidTreeStage(data.treeStage) &&
+             data.unlockedBadges is list && data.unlockedBadges.size() <= 20 &&
+             (data.unlockedBadges.size() == 0 || data.unlockedBadges[0] is string) &&
+             data.notificationsEnabled is bool &&
+             data.reminderHour is int && data.reminderHour >= 0 && data.reminderHour <= 23 &&
+             data.onboardingCompleted is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidEncryptedBackup(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.encryptedPayload is string && data.encryptedPayload.size() >= 1 && data.encryptedPayload.size() <= 50000 &&
+             data.ivBase64 is string && data.ivBase64.size() >= 1 && data.ivBase64.size() <= 120 &&
+             data.entryCount is int && data.entryCount >= 0 && data.entryCount <= 10000 &&
+             data.deviceLabel is string && data.deviceLabel.size() >= 1 && data.deviceLabel.size() <= 80 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidTelemedAppointment(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.specialistName is string && data.specialistName.size() >= 2 && data.specialistName.size() <= 80 &&
+             data.specialty is string && data.specialty.size() >= 2 && data.specialty.size() <= 80 &&
+             data.scheduledAtMillis is int && data.scheduledAtMillis > 0 &&
+             data.durationMinutes is int && data.durationMinutes >= 10 && data.durationMinutes <= 120 &&
+             data.channelName is string && data.channelName.size() >= 4 && data.channelName.size() <= 64 &&
+             data.e2eeEnabled is bool &&
+             data.status is string && data.status in ['scheduled', 'completed', 'cancelled'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.alias is string && data.alias.size() >= 2 && data.alias.size() <= 30 &&
+             isValidAddictionType(data.addictionType) &&
+             data.cleanDays is int && data.cleanDays >= 0 && data.cleanDays <= 36500 &&
+             data.currentStreak is int && data.currentStreak >= 0 && data.currentStreak <= 36500 &&
+             isValidTreeStage(data.treeStage) &&
+             data.badgesCount is int && data.badgesCount >= 0 && data.badgesCount <= 20 &&
+             data.visibility == 'public' &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCommunityPost(data) {
+      return data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             data.authorAlias is string && data.authorAlias.size() >= 2 && data.authorAlias.size() <= 30 &&
+             data.category is string && data.category in ['APOYO', 'LOGROS', 'ESTRATEGIAS'] &&
+             data.title is string && data.title.size() >= 3 && data.title.size() <= 100 &&
+             data.content is string && data.content.size() >= 3 && data.content.size() <= 1000 &&
+             data.visibility == 'public' &&
+             data.supportCount is int && data.supportCount >= 0 && data.supportCount <= 100000 &&
+             data.commentsCount is int && data.commentsCount >= 0 && data.commentsCount <= 10000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPostComment(data) {
+      return data.postId is string && isValidId(data.postId) &&
+             data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             data.authorAlias is string && data.authorAlias.size() >= 2 && data.authorAlias.size() <= 30 &&
+             data.content is string && data.content.size() >= 1 && data.content.size() <= 500 &&
+             data.visibility == 'public' &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // 1. User Profile (Owner-only PII isolation)
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'addictionType', 'dailyUnits', 'dailyCostEur',
+                         'startDateMillis', 'cleanDays', 'currentStreak', 'bestStreak', 'treeStage',
+                         'unlockedBadges', 'notificationsEnabled', 'reminderHour',
+                         'onboardingCompleted', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'email', 'addictionType', 'dailyUnits', 'dailyCostEur',
+                         'startDateMillis', 'cleanDays', 'currentStreak', 'bestStreak', 'treeStage',
+                         'unlockedBadges', 'notificationsEnabled', 'reminderHour',
+                         'onboardingCompleted', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming());
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'email', 'addictionType', 'dailyUnits', 'dailyCostEur',
+                         'startDateMillis', 'cleanDays', 'currentStreak', 'bestStreak', 'treeStage',
+                         'unlockedBadges', 'notificationsEnabled', 'reminderHour',
+                         'onboardingCompleted', 'updatedAt'
+                       ]);
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // 2. Encrypted Backups (Owner-only)
+      match /backups/{backupId} {
+        allow get: if isOwner(userId) && isValidId(backupId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(backupId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'encryptedPayload', 'ivBase64', 'entryCount', 'deviceLabel', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'encryptedPayload', 'ivBase64', 'entryCount', 'deviceLabel', 'createdAt'
+                         ]) &&
+                         isValidEncryptedBackup(incoming());
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(backupId);
+      }
+
+      // 3. Telemedicine Appointments (Metadata only, Terminal State Locked)
+      match /appointments/{appointmentId} {
+        allow get: if isOwner(userId) && isValidId(appointmentId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(appointmentId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().status == 'scheduled' &&
+                         incoming().keys().hasAll([
+                           'userId', 'specialistName', 'specialty', 'scheduledAtMillis',
+                           'durationMinutes', 'channelName', 'e2eeEnabled', 'status',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'specialistName', 'specialty', 'scheduledAtMillis',
+                           'durationMinutes', 'channelName', 'e2eeEnabled', 'status',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidTelemedAppointment(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(appointmentId) &&
+                         isValidTelemedAppointment(incoming()) &&
+                         existing().status == 'scheduled' &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(appointmentId);
+      }
+    }
+
+    // 4. Pseudonymous Community Leaderboard
+    match /leaderboard/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && existing().visibility == 'public';
+      allow list: if isSignedIn() && existing().visibility == 'public';
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'alias', 'addictionType', 'cleanDays', 'currentStreak',
+                         'treeStage', 'badgesCount', 'visibility', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'alias', 'addictionType', 'cleanDays', 'currentStreak',
+                         'treeStage', 'badgesCount', 'visibility', 'updatedAt'
+                       ]) &&
+                       isValidLeaderboardEntry(incoming());
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidLeaderboardEntry(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'alias', 'addictionType', 'cleanDays', 'currentStreak',
+                         'treeStage', 'badgesCount', 'visibility', 'updatedAt'
+                       ]);
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+
+    // 5. Community Forum Posts
+    match /community_posts/{postId} {
+      allow get: if isSignedIn() && isValidId(postId) && existing().visibility == 'public';
+      allow list: if isSignedIn() && existing().visibility == 'public';
+      allow create: if isSignedIn() &&
+                       isValidId(postId) &&
+                       incoming().authorId == request.auth.uid &&
+                       incoming().supportCount == 0 &&
+                       incoming().commentsCount == 0 &&
+                       incoming().keys().hasAll([
+                         'authorId', 'authorAlias', 'category', 'title', 'content',
+                         'visibility', 'supportCount', 'commentsCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'authorId', 'authorAlias', 'category', 'title', 'content',
+                         'visibility', 'supportCount', 'commentsCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidCommunityPost(incoming());
+      allow update: if isSignedIn() && isValidId(postId) && isValidCommunityPost(incoming()) && (
+        // Action 1: Author edits post text
+        (
+          existing().authorId == request.auth.uid &&
+          incoming().authorId == existing().authorId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().visibility == existing().visibility &&
+          incoming().supportCount == existing().supportCount &&
+          incoming().commentsCount == existing().commentsCount &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'authorAlias', 'category', 'title', 'content', 'updatedAt'
+          ])
+        ) ||
+        // Action 2: Community member increments support count
+        (
+          incoming().authorId == existing().authorId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().supportCount == existing().supportCount + 1 &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['supportCount', 'updatedAt'])
+        ) ||
+        // Action 3: Community member increments comment count when posting a comment
+        (
+          incoming().authorId == existing().authorId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().commentsCount == existing().commentsCount + 1 &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'updatedAt'])
+        )
+      );
+      allow delete: if isSignedIn() && isValidId(postId) && existing().authorId == request.auth.uid;
+
+      // 6. Post Comments
+      match /comments/{commentId} {
+        allow get: if isSignedIn() && isValidId(postId) && isValidId(commentId) && existing().visibility == 'public';
+        allow list: if isSignedIn() && isValidId(postId) && existing().visibility == 'public';
+        allow create: if isSignedIn() &&
+                         isValidId(postId) &&
+                         isValidId(commentId) &&
+                         incoming().postId == postId &&
+                         incoming().authorId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'postId', 'authorId', 'authorAlias', 'content', 'visibility', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'postId', 'authorId', 'authorAlias', 'content', 'visibility', 'createdAt'
+                         ]) &&
+                         isValidPostComment(incoming()) &&
+                         exists(/databases/$(database)/documents/community_posts/$(postId));
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(postId) && isValidId(commentId) && existing().authorId == request.auth.uid;
+      }
+    }
+  }
+}

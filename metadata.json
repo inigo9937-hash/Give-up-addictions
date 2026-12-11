@@ -1,0 +1,6 @@
+{
+  "name": "Reborn",
+  "description": "Aplicación de bienestar y recuperación con arquitectura híbrida: procesamiento local cifrado AES-256 (geovallas, Modo Escudo, calendario de riesgos, biometría, diario, cartas al yo futuro, fotos y árbol/frasco/avatar) y sincronización esencial en la nube (comunidad, telemedicina, rachas y backup cifrado).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
