@@ -57,6 +57,7 @@ import com.example.cloud.attemptAutoSignIn
 import com.example.cloud.findActivity
 import com.example.cloud.signOutFromGoogle
 import com.example.local.LocalPreferences
+import com.example.local.LocalSecurityPrefs
 import com.example.local.LocalVaultRepository
 import com.example.local.NotificationHelper
 import com.example.ui.RebornViewModel
@@ -75,6 +76,8 @@ import com.example.ui.theme.RebornTheme
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 private enum class RebornNavTab { HOME, VAULT, COMMUNITY, HEALTH, PRIVACY }
 
@@ -100,7 +103,10 @@ fun AppContent(initialShieldRequested: Boolean) {
     val scope = rememberCoroutineScope()
     val credentialManager = remember { CredentialManager.create(context) }
     val localPrefs = remember { LocalPreferences(context.applicationContext) }
-    val prefs by localPrefs.prefsFlow.collectAsStateWithLifecycle(initialValue = com.example.local.LocalSecurityPrefs())
+    val prefsOrNull by remember {
+        localPrefs.prefsFlow.map<LocalSecurityPrefs, LocalSecurityPrefs?> { it }
+    }.collectAsStateWithLifecycle(initialValue = null)
+    val prefs = prefsOrNull ?: LocalSecurityPrefs()
     val strings = stringsFor(prefs.language)
 
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
@@ -114,34 +120,34 @@ fun AppContent(initialShieldRequested: Boolean) {
         onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
-    LaunchedEffect(Unit) {
-        if (currentUser == null) {
-            attemptAutoSignIn(
-                context = context,
-                credentialManager = credentialManager,
-                onAuthSuccess = {
-                    currentUser = Firebase.auth.currentUser
-                    startupCheckDone = true
-                },
-                onUnauthenticated = {
-                    startupCheckDone = true
-                },
-                scope = scope,
-            )
+    LaunchedEffect(prefsOrNull) {
+        val loadedPrefs = prefsOrNull ?: return@LaunchedEffect
+        if (!startupCheckDone) {
+            if (currentUser != null || loadedPrefs.localGuestEnabled) {
+                startupCheckDone = true
+            } else {
+                attemptAutoSignIn(
+                    context = context,
+                    credentialManager = credentialManager,
+                    onAuthSuccess = {
+                        currentUser = Firebase.auth.currentUser
+                        startupCheckDone = true
+                    },
+                    onUnauthenticated = {
+                        startupCheckDone = true
+                    },
+                    scope = scope,
+                )
+            }
         }
     }
 
     val user = currentUser
-    if (!startupCheckDone) {
+    if (prefsOrNull == null || !startupCheckDone) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
         }
-    } else if (user == null) {
-        AuthScreen(
-            strings = strings,
-            onAuthSuccess = { currentUser = Firebase.auth.currentUser },
-        )
-    } else {
+    } else if (user != null) {
         val uid = user.uid
         key(uid) {
             val vm: RebornViewModel = viewModel(
@@ -155,16 +161,18 @@ fun AppContent(initialShieldRequested: Boolean) {
                             currentUserId = uid,
                             userDisplayNameHint = user.displayName ?: "Fénix",
                             userEmailHint = user.email,
+                            isAuthenticated = true,
                             cloudRepo = CloudRepository(db),
                             localRepo = LocalVaultRepository(app),
                         )
                     }
                 },
             )
-            AuthenticatedRebornShell(
+            RebornShell(
                 vm = vm,
                 userDisplayNameHint = user.displayName ?: "Fénix",
                 initialShieldRequested = initialShieldRequested,
+                onCloudAuthSuccess = { currentUser = Firebase.auth.currentUser },
                 onSignOut = {
                     signOutFromGoogle(credentialManager, scope) {
                         currentUser = null
@@ -172,14 +180,52 @@ fun AppContent(initialShieldRequested: Boolean) {
                 },
             )
         }
+    } else if (prefs.localGuestEnabled) {
+        val guestUid = LocalVaultRepository.LOCAL_GUEST_UID
+        key(guestUid) {
+            val vm: RebornViewModel = viewModel(
+                key = guestUid,
+                factory = viewModelFactory {
+                    initializer {
+                        val app = checkNotNull(this[APPLICATION_KEY])
+                        RebornViewModel(
+                            currentUserId = guestUid,
+                            userDisplayNameHint = "Fénix",
+                            userEmailHint = null,
+                            isAuthenticated = false,
+                            cloudRepo = null,
+                            localRepo = LocalVaultRepository(app),
+                        )
+                    }
+                },
+            )
+            RebornShell(
+                vm = vm,
+                userDisplayNameHint = "Fénix",
+                initialShieldRequested = initialShieldRequested,
+                onCloudAuthSuccess = { currentUser = Firebase.auth.currentUser },
+                onSignOut = {
+                    scope.launch { localPrefs.setLocalGuestEnabled(false) }
+                },
+            )
+        }
+    } else {
+        AuthScreen(
+            strings = strings,
+            onAuthSuccess = { currentUser = Firebase.auth.currentUser },
+            onContinueWithoutAccount = {
+                scope.launch { localPrefs.setLocalGuestEnabled(true) }
+            },
+        )
     }
 }
 
 @Composable
-private fun AuthenticatedRebornShell(
+private fun RebornShell(
     vm: RebornViewModel,
     userDisplayNameHint: String,
     initialShieldRequested: Boolean,
+    onCloudAuthSuccess: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -239,7 +285,14 @@ private fun AuthenticatedRebornShell(
     }
 
     if (prefs.shieldActive) {
+        val loadedProfile = (profileState as? UiState.Success)?.data
+        val activeAddiction = com.example.cloud.AddictionType.fromRaw(
+            loadedProfile?.addictionType ?: prefs.localProfile.addictionType
+        )
+        val activeCleanDays = loadedProfile?.cleanDays?.toInt() ?: prefs.localProfile.cleanDays
         ShieldModeOverlay(
+            addictionType = activeAddiction,
+            cleanDays = activeCleanDays,
             language = prefs.language,
             onDeactivate = { vm.setShieldMode(false) },
             onLogResisted = {
@@ -339,6 +392,8 @@ private fun AuthenticatedRebornShell(
                                         language = prefs.language,
                                         strings = strings,
                                         visualMode = prefs.visualMode,
+                                        goalTitle = prefs.goalTitle,
+                                        goalTargetEur = prefs.goalTargetEur,
                                         geofences = geofences,
                                         calendarRisks = calendarRisks,
                                         onVisualModeChange = { vm.setVisualMode(it) },
@@ -352,6 +407,7 @@ private fun AuthenticatedRebornShell(
                                         onAddGeofence = { label -> vm.addGeofenceAtCurrentOrManual(label, null, null, 150f) },
                                         onScanCalendar = { vm.scanDeviceCalendar() },
                                         onTestCalendarTitle = { vm.testManualCalendarEvent(it) },
+                                        onOpenHealthSimulators = { activeTab = RebornNavTab.HEALTH },
                                     )
                                     RebornNavTab.VAULT -> VaultScreen(
                                         language = prefs.language,
@@ -373,6 +429,7 @@ private fun AuthenticatedRebornShell(
                                         onDeleteGeofence = { vm.deleteGeofence(it) },
                                     )
                                     RebornNavTab.COMMUNITY -> CommunityAndTelemedScreen(
+                                        isAuthenticated = vm.isAuthenticated,
                                         alias = profile.displayName,
                                         language = prefs.language,
                                         strings = strings,
@@ -383,6 +440,7 @@ private fun AuthenticatedRebornShell(
                                         appointmentsState = appointmentsState,
                                         selectedPostId = selectedPostId,
                                         commentsState = commentsState,
+                                        onAuthSuccess = onCloudAuthSuccess,
                                         onCreatePost = { cat, t, c -> vm.createPost(profile.displayName, cat, t, c) },
                                         onSupportPost = { vm.supportPost(it) },
                                         onSelectPostComments = { vm.selectPostForComments(it) },
@@ -392,19 +450,31 @@ private fun AuthenticatedRebornShell(
                                         onCancelAppointment = { vm.cancelAppointment(it) },
                                     )
                                     RebornNavTab.HEALTH -> HealthPatternsScreen(
+                                        addictionType = com.example.cloud.AddictionType.fromRaw(profile.addictionType),
+                                        dailyCostEur = profile.dailyCostEur,
+                                        dailyUnits = profile.dailyUnits.toInt(),
                                         cleanDays = profile.cleanDays.toInt(),
+                                        goalTitle = prefs.goalTitle,
+                                        goalTargetEur = prefs.goalTargetEur,
                                         language = prefs.language,
                                         strings = strings,
                                         biometrics = biometrics,
                                         patternSummary = patternSummary,
+                                        onSaveGoal = { title, target -> vm.setPersonalGoal(title, target) },
+                                        onActivateShield = { vm.setShieldMode(true) },
+                                        onLogResisted = {
+                                            vm.logCravingAndTherapy("Simulador Solo Uno", 8, "Análisis de impacto", true)
+                                        },
                                         onAddBiometric = { hr, hrv, st, sl, src -> vm.addBiometricSnapshot(hr, hrv, st, sl, src) },
                                     )
                                     RebornNavTab.PRIVACY -> PrivacyAndSettingsScreen(
+                                        isAuthenticated = vm.isAuthenticated,
                                         language = prefs.language,
                                         strings = strings,
                                         prefs = prefs,
                                         localItemsCount = journal.size + letters.size + photos.size + geofences.size + biometrics.size,
                                         backups = (backupsState as? UiState.Success)?.data ?: emptyList(),
+                                        onAuthSuccess = onCloudAuthSuccess,
                                         onCreateBackup = { vm.createCloudBackup(profile.cleanDays.toInt()) },
                                         onSetTheme = { vm.setThemeMode(it) },
                                         onSetLanguage = { vm.setLanguage(it) },

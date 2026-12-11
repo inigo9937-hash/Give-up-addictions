@@ -263,10 +263,22 @@ class LocalVaultRepository(private val appContext: Context) {
     suspend fun setTeenMode(enabled: Boolean, guardianPin: String) =
         prefs.setTeenMode(enabled, if (guardianPin.isEmpty()) "" else CryptoVault.hashPin(guardianPin))
     suspend fun setRiskKeywords(csv: String) = prefs.setRiskKeywords(csv)
+    suspend fun setLocalGuestEnabled(enabled: Boolean) = prefs.setLocalGuestEnabled(enabled)
+    suspend fun savePersonalGoal(title: String, targetEur: Double) = prefs.savePersonalGoal(title, targetEur)
+    suspend fun saveLocalProfile(profile: LocalProfileSnapshot) = prefs.saveLocalProfile(profile)
+    suspend fun migrateGuestToUser(targetUid: String) {
+        db.migrateGuestDataToUser(LOCAL_GUEST_UID, targetUid)
+    }
 
     suspend fun wipeLocalVault(userId: String) {
         db.wipeAllUserData(userId)
+        db.wipeAllUserData(LOCAL_GUEST_UID)
         PhotoVaultStorage.wipeUserPhotos(appContext, userId)
+        PhotoVaultStorage.wipeUserPhotos(appContext, LOCAL_GUEST_UID)
         prefs.clearAll()
+    }
+
+    companion object {
+        const val LOCAL_GUEST_UID = "local_guest"
     }
 }

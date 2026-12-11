@@ -24,6 +24,7 @@ import com.example.local.DecryptedFutureLetter
 import com.example.local.DecryptedJournalItem
 import com.example.local.DecryptedPhotoItem
 import com.example.local.GeofenceZoneEntity
+import com.example.local.LocalProfileSnapshot
 import com.example.local.LocalSecurityPrefs
 import com.example.local.LocalVaultRepository
 import com.example.local.LocationEventEntity
@@ -38,6 +39,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -58,7 +61,8 @@ class RebornViewModel(
     private val currentUserId: String,
     private val userDisplayNameHint: String,
     private val userEmailHint: String?,
-    private val cloudRepo: CloudRepository,
+    val isAuthenticated: Boolean,
+    private val cloudRepo: CloudRepository?,
     private val localRepo: LocalVaultRepository,
 ) : ViewModel() {
 
@@ -75,40 +79,105 @@ class RebornViewModel(
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), initial)
 
+    init {
+        if (isAuthenticated && cloudRepo != null) {
+            viewModelScope.launch {
+                localRepo.migrateGuestToUser(currentUserId)
+                val snapshot = localRepo.prefs.prefsFlow.first()
+                val localProfile = snapshot.localProfile
+                if (localProfile.onboardingCompleted) {
+                    val existingCloud = try {
+                        cloudRepo.observeUserProfile(currentUserId).firstOrNull()
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (existingCloud == null) {
+                        cloudRepo.saveUserProfile(
+                            displayName = localProfile.displayName.ifBlank { userDisplayNameHint },
+                            email = userEmailHint,
+                            addictionType = AddictionType.fromRaw(localProfile.addictionType),
+                            dailyUnits = localProfile.dailyUnits,
+                            dailyCostEur = localProfile.dailyCostEur,
+                            startDateMillis = localProfile.startDateMillis,
+                            cleanDays = localProfile.cleanDays,
+                            currentStreak = localProfile.currentStreak,
+                            bestStreak = localProfile.bestStreak,
+                            unlockedBadges = localProfile.unlockedBadges,
+                            notificationsEnabled = localProfile.notificationsEnabled,
+                            reminderHour = localProfile.reminderHour,
+                            onboardingCompleted = true,
+                        )
+                    }
+                }
+                if (snapshot.localGuestEnabled) {
+                    localRepo.setLocalGuestEnabled(false)
+                }
+            }
+        }
+    }
+
     val profileState: StateFlow<UiState<UserProfile?>> =
-        cloudRepo.observeUserProfile(currentUserId).toUiStateFlow()
+        if (isAuthenticated && cloudRepo != null) {
+            cloudRepo.observeUserProfile(currentUserId).toUiStateFlow()
+        } else {
+            localRepo.prefs.prefsFlow
+                .map<LocalSecurityPrefs, UiState<UserProfile?>> { p ->
+                    UiState.Success(p.localProfile.toUserProfile(currentUserId))
+                }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+        }
 
     val leaderboardState: StateFlow<UiState<List<LeaderboardEntry>>> =
-        cloudRepo.observeLeaderboard().toUiStateFlow()
+        if (isAuthenticated && cloudRepo != null) {
+            cloudRepo.observeLeaderboard().toUiStateFlow()
+        } else {
+            MutableStateFlow<UiState<List<LeaderboardEntry>>>(UiState.Success(emptyList())).asStateFlow()
+        }
 
     val postsState: StateFlow<UiState<List<CommunityPost>>> =
-        cloudRepo.observeCommunityPosts().toUiStateFlow()
+        if (isAuthenticated && cloudRepo != null) {
+            cloudRepo.observeCommunityPosts().toUiStateFlow()
+        } else {
+            MutableStateFlow<UiState<List<CommunityPost>>>(UiState.Success(emptyList())).asStateFlow()
+        }
 
     val appointmentsState: StateFlow<UiState<List<TelemedAppointment>>> =
-        cloudRepo.observeAppointments(currentUserId).toUiStateFlow()
+        if (isAuthenticated && cloudRepo != null) {
+            cloudRepo.observeAppointments(currentUserId).toUiStateFlow()
+        } else {
+            MutableStateFlow<UiState<List<TelemedAppointment>>>(UiState.Success(emptyList())).asStateFlow()
+        }
 
     val backupsState: StateFlow<UiState<List<EncryptedBackup>>> =
-        cloudRepo.observeBackups(currentUserId).toUiStateFlow()
+        if (isAuthenticated && cloudRepo != null) {
+            cloudRepo.observeBackups(currentUserId).toUiStateFlow()
+        } else {
+            MutableStateFlow<UiState<List<EncryptedBackup>>>(UiState.Success(emptyList())).asStateFlow()
+        }
 
     private val _selectedPostId = MutableStateFlow<String?>(null)
     val selectedPostId: StateFlow<String?> = _selectedPostId.asStateFlow()
 
     val selectedPostCommentsState: StateFlow<UiState<List<PostComment>>> =
-        _selectedPostId.flatMapLatest { postId ->
-            if (postId.isNullOrBlank()) {
-                flowOf(UiState.Success(emptyList()))
-            } else {
-                cloudRepo.observeComments(postId)
-                    .map<List<PostComment>, UiState<List<PostComment>>> { UiState.Success(it) }
-                    .catch { error ->
-                        val firestoreError = generateSequence(error) { it.cause }
-                            .filterIsInstance<FirebaseFirestoreException>()
-                            .firstOrNull()
-                        if (firestoreError == null && error is CancellationException) throw error
-                        emit(UiState.Error((firestoreError ?: error).message ?: "Error cargando comentarios"))
-                    }
-            }
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Success(emptyList()))
+        if (isAuthenticated && cloudRepo != null) {
+            _selectedPostId.flatMapLatest { postId ->
+                if (postId.isNullOrBlank()) {
+                    flowOf(UiState.Success(emptyList()))
+                } else {
+                    cloudRepo.observeComments(postId)
+                        .map<List<PostComment>, UiState<List<PostComment>>> { UiState.Success(it) }
+                        .catch { error ->
+                            val firestoreError = generateSequence(error) { it.cause }
+                                .filterIsInstance<FirebaseFirestoreException>()
+                                .firstOrNull()
+                            if (firestoreError == null && error is CancellationException) throw error
+                            emit(UiState.Error((firestoreError ?: error).message ?: "Error cargando comentarios"))
+                        }
+                }
+            }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Success(emptyList()))
+        } else {
+            MutableStateFlow<UiState<List<PostComment>>>(UiState.Success(emptyList())).asStateFlow()
+        }
 
     // Local encrypted flows (never leave device)
     val prefs: StateFlow<LocalSecurityPrefs> = localRepo.prefs.prefsFlow
@@ -203,27 +272,46 @@ class RebornViewModel(
             val now = System.currentTimeMillis()
             val startMillis = now - initialCleanDays.coerceAtLeast(0) * 86_400_000L
             val badges = computeBadges(initialCleanDays, prefs.value.shieldActive)
+            val resolvedName = alias.ifBlank { userDisplayNameHint }
             if (teenMode) {
                 localRepo.setTeenMode(true, guardianPin)
             }
-            val result = cloudRepo.saveUserProfile(
-                displayName = alias.ifBlank { userDisplayNameHint },
-                email = userEmailHint,
-                addictionType = addictionType,
-                dailyUnits = dailyUnits,
-                dailyCostEur = dailyCostEur,
-                startDateMillis = startMillis,
-                cleanDays = initialCleanDays,
-                currentStreak = initialCleanDays,
-                bestStreak = initialCleanDays,
-                unlockedBadges = badges,
-                notificationsEnabled = true,
-                reminderHour = reminderHour,
-                onboardingCompleted = true,
+            localRepo.saveLocalProfile(
+                LocalProfileSnapshot(
+                    displayName = resolvedName,
+                    addictionType = addictionType.name,
+                    dailyUnits = dailyUnits,
+                    dailyCostEur = dailyCostEur,
+                    startDateMillis = startMillis,
+                    cleanDays = initialCleanDays,
+                    currentStreak = initialCleanDays,
+                    bestStreak = initialCleanDays,
+                    unlockedBadges = badges,
+                    notificationsEnabled = true,
+                    reminderHour = reminderHour,
+                    onboardingCompleted = true,
+                )
             )
             localRepo.scheduleDailyReminder(reminderHour, "Tu progreso en Reborn sigue creciendo. ¡Un día más!")
-            if (result.isFailure) {
-                _statusBanner.value = result.exceptionOrNull()?.localizedMessage ?: "No se pudo guardar perfil"
+            if (isAuthenticated && cloudRepo != null) {
+                val result = cloudRepo.saveUserProfile(
+                    displayName = resolvedName,
+                    email = userEmailHint,
+                    addictionType = addictionType,
+                    dailyUnits = dailyUnits,
+                    dailyCostEur = dailyCostEur,
+                    startDateMillis = startMillis,
+                    cleanDays = initialCleanDays,
+                    currentStreak = initialCleanDays,
+                    bestStreak = initialCleanDays,
+                    unlockedBadges = badges,
+                    notificationsEnabled = true,
+                    reminderHour = reminderHour,
+                    onboardingCompleted = true,
+                )
+                if (result.isFailure) {
+                    _statusBanner.value = result.exceptionOrNull()?.localizedMessage ?: "No se pudo guardar perfil en la nube"
+                }
             }
         }
     }
@@ -234,48 +322,89 @@ class RebornViewModel(
             val newStreak = current.currentStreak.toInt() + 1
             val newBest = maxOf(current.bestStreak.toInt(), newStreak)
             val badges = computeBadges(newDays, prefs.value.shieldActive)
-            val res = cloudRepo.saveUserProfile(
-                displayName = current.displayName,
-                email = current.email ?: userEmailHint,
-                addictionType = AddictionType.fromRaw(current.addictionType),
-                dailyUnits = current.dailyUnits.toInt(),
-                dailyCostEur = current.dailyCostEur,
-                startDateMillis = current.startDateMillis,
-                cleanDays = newDays,
-                currentStreak = newStreak,
-                bestStreak = newBest,
-                unlockedBadges = badges,
-                notificationsEnabled = current.notificationsEnabled,
-                reminderHour = current.reminderHour.toInt(),
-                onboardingCompleted = true,
+            localRepo.saveLocalProfile(
+                LocalProfileSnapshot(
+                    displayName = current.displayName,
+                    addictionType = current.addictionType,
+                    dailyUnits = current.dailyUnits.toInt(),
+                    dailyCostEur = current.dailyCostEur,
+                    startDateMillis = current.startDateMillis,
+                    cleanDays = newDays,
+                    currentStreak = newStreak,
+                    bestStreak = newBest,
+                    unlockedBadges = badges,
+                    notificationsEnabled = current.notificationsEnabled,
+                    reminderHour = current.reminderHour.toInt(),
+                    onboardingCompleted = true,
+                )
             )
-            if (res.isSuccess) {
-                _statusBanner.value = "¡+1 día limpio sincronizado! Etapa: ${TreeStage.forCleanDays(newDays).labelEs}"
+            if (isAuthenticated && cloudRepo != null) {
+                val res = cloudRepo.saveUserProfile(
+                    displayName = current.displayName,
+                    email = current.email ?: userEmailHint,
+                    addictionType = AddictionType.fromRaw(current.addictionType),
+                    dailyUnits = current.dailyUnits.toInt(),
+                    dailyCostEur = current.dailyCostEur,
+                    startDateMillis = current.startDateMillis,
+                    cleanDays = newDays,
+                    currentStreak = newStreak,
+                    bestStreak = newBest,
+                    unlockedBadges = badges,
+                    notificationsEnabled = current.notificationsEnabled,
+                    reminderHour = current.reminderHour.toInt(),
+                    onboardingCompleted = true,
+                )
+                _statusBanner.value = if (res.isSuccess) {
+                    "¡+1 día limpio sincronizado! Etapa: ${TreeStage.forCleanDays(newDays).labelEs}"
+                } else {
+                    res.exceptionOrNull()?.localizedMessage
+                }
             } else {
-                _statusBanner.value = res.exceptionOrNull()?.localizedMessage
+                _statusBanner.value = "¡+1 día limpio guardado localmente! Etapa: ${TreeStage.forCleanDays(newDays).labelEs}"
             }
         }
     }
 
     fun resetStreak(current: UserProfile) {
         viewModelScope.launch {
-            val res = cloudRepo.saveUserProfile(
-                displayName = current.displayName,
-                email = current.email ?: userEmailHint,
-                addictionType = AddictionType.fromRaw(current.addictionType),
-                dailyUnits = current.dailyUnits.toInt(),
-                dailyCostEur = current.dailyCostEur,
-                startDateMillis = System.currentTimeMillis(),
-                cleanDays = 0,
-                currentStreak = 0,
-                bestStreak = current.bestStreak.toInt(),
-                unlockedBadges = current.unlockedBadges,
-                notificationsEnabled = current.notificationsEnabled,
-                reminderHour = current.reminderHour.toInt(),
-                onboardingCompleted = true,
+            val now = System.currentTimeMillis()
+            localRepo.saveLocalProfile(
+                LocalProfileSnapshot(
+                    displayName = current.displayName,
+                    addictionType = current.addictionType,
+                    dailyUnits = current.dailyUnits.toInt(),
+                    dailyCostEur = current.dailyCostEur,
+                    startDateMillis = now,
+                    cleanDays = 0,
+                    currentStreak = 0,
+                    bestStreak = current.bestStreak.toInt(),
+                    unlockedBadges = current.unlockedBadges,
+                    notificationsEnabled = current.notificationsEnabled,
+                    reminderHour = current.reminderHour.toInt(),
+                    onboardingCompleted = true,
+                )
             )
-            if (res.isSuccess) {
-                _statusBanner.value = "Racha reiniciada sin culpa. Cada nuevo comienzo cuenta."
+            if (isAuthenticated && cloudRepo != null) {
+                val res = cloudRepo.saveUserProfile(
+                    displayName = current.displayName,
+                    email = current.email ?: userEmailHint,
+                    addictionType = AddictionType.fromRaw(current.addictionType),
+                    dailyUnits = current.dailyUnits.toInt(),
+                    dailyCostEur = current.dailyCostEur,
+                    startDateMillis = now,
+                    cleanDays = 0,
+                    currentStreak = 0,
+                    bestStreak = current.bestStreak.toInt(),
+                    unlockedBadges = current.unlockedBadges,
+                    notificationsEnabled = current.notificationsEnabled,
+                    reminderHour = current.reminderHour.toInt(),
+                    onboardingCompleted = true,
+                )
+                if (res.isSuccess) {
+                    _statusBanner.value = "Racha reiniciada sin culpa. Cada nuevo comienzo cuenta."
+                }
+            } else {
+                _statusBanner.value = "Racha reiniciada localmente sin culpa. Cada nuevo comienzo cuenta."
             }
         }
     }
@@ -296,6 +425,13 @@ class RebornViewModel(
 
     fun setLanguage(lang: AppLanguage) {
         viewModelScope.launch { localRepo.setLanguage(lang) }
+    }
+
+    fun setPersonalGoal(title: String, targetEur: Double) {
+        viewModelScope.launch {
+            localRepo.savePersonalGoal(title, targetEur)
+            _statusBanner.value = "Meta actualizada: $title (${targetEur.toInt()} €)"
+        }
     }
 
     fun addGeofenceAtCurrentOrManual(label: String, lat: Double?, lon: Double?, radius: Float) {
@@ -411,6 +547,11 @@ class RebornViewModel(
     }
 
     fun createCloudBackup(cleanDays: Int) {
+        val repo = cloudRepo
+        if (!isAuthenticated || repo == null) {
+            _statusBanner.value = "Conecta tu cuenta de Google para subir backups cifrados."
+            return
+        }
         viewModelScope.launch {
             val count = journalEntries.value.size + futureLetters.value.size + cravings.value.size + geofences.value.size
             val (cipherB64, ivB64) = localRepo.buildEncryptedBackupBlob(
@@ -421,7 +562,7 @@ class RebornViewModel(
                 cravingsCount = cravings.value.size,
                 zonesCount = geofences.value.size,
             )
-            val res = cloudRepo.uploadEncryptedBackup(cipherB64, ivB64, count)
+            val res = repo.uploadEncryptedBackup(cipherB64, ivB64, count)
             _statusBanner.value = if (res.isSuccess) {
                 "Backup cifrado AES-256 subido a la nube."
             } else {
@@ -431,27 +572,35 @@ class RebornViewModel(
     }
 
     fun createPost(alias: String, category: PostCategory, title: String, content: String) {
+        val repo = cloudRepo ?: return
+        if (!isAuthenticated) return
         viewModelScope.launch {
-            val res = cloudRepo.createCommunityPost(alias, category, title, content)
+            val res = repo.createCommunityPost(alias, category, title, content)
             _statusBanner.value = if (res.isSuccess) "Publicación compartida con tu seudónimo." else res.exceptionOrNull()?.localizedMessage
         }
     }
 
     fun supportPost(postId: String) {
-        viewModelScope.launch { cloudRepo.supportPost(postId) }
+        val repo = cloudRepo ?: return
+        if (!isAuthenticated) return
+        viewModelScope.launch { repo.supportPost(postId) }
     }
 
     fun addComment(postId: String, alias: String, content: String) {
+        val repo = cloudRepo ?: return
+        if (!isAuthenticated) return
         viewModelScope.launch {
-            val res = cloudRepo.addComment(postId, alias, content)
+            val res = repo.addComment(postId, alias, content)
             if (res.isFailure) _statusBanner.value = res.exceptionOrNull()?.localizedMessage
         }
     }
 
     fun scheduleAppointment(specialist: String, specialty: String, hoursFromNow: Int) {
+        val repo = cloudRepo ?: return
+        if (!isAuthenticated) return
         viewModelScope.launch {
             val whenMillis = System.currentTimeMillis() + hoursFromNow.coerceAtLeast(1) * 3_600_000L
-            val res = cloudRepo.scheduleAppointment(specialist, specialty, whenMillis)
+            val res = repo.scheduleAppointment(specialist, specialty, whenMillis)
             _statusBanner.value = if (res.isSuccess) {
                 "Cita de telemedicina agendada (solo metadata en servidor)."
             } else {
@@ -467,16 +616,19 @@ class RebornViewModel(
     fun endTelemedCall(markCompleted: Boolean) {
         val appt = _activeVideoChannel.value
         _activeVideoChannel.value = null
-        if (markCompleted && appt != null && appt.status == "scheduled") {
+        val repo = cloudRepo
+        if (markCompleted && appt != null && appt.status == "scheduled" && isAuthenticated && repo != null) {
             viewModelScope.launch {
-                cloudRepo.updateAppointmentStatus(appt.id, "completed")
+                repo.updateAppointmentStatus(appt.id, "completed")
                 _statusBanner.value = "Sesión E2E finalizada. Contenido no almacenado."
             }
         }
     }
 
     fun cancelAppointment(apptId: String) {
-        viewModelScope.launch { cloudRepo.updateAppointmentStatus(apptId, "cancelled") }
+        val repo = cloudRepo ?: return
+        if (!isAuthenticated) return
+        viewModelScope.launch { repo.updateAppointmentStatus(apptId, "cancelled") }
     }
 
     fun setPin(pin: String) {
@@ -505,12 +657,18 @@ class RebornViewModel(
     fun executeRightToBeForgotten(onWiped: () -> Unit) {
         viewModelScope.launch {
             localRepo.wipeLocalVault(currentUserId)
-            val res = cloudRepo.deleteAllCloudData()
-            if (res.isSuccess) {
-                _statusBanner.value = "Todos tus datos locales y en la nube han sido eliminados."
-                onWiped()
+            val repo = cloudRepo
+            if (isAuthenticated && repo != null) {
+                val res = repo.deleteAllCloudData()
+                if (res.isSuccess) {
+                    _statusBanner.value = "Todos tus datos locales y en la nube han sido eliminados."
+                    onWiped()
+                } else {
+                    _statusBanner.value = res.exceptionOrNull()?.localizedMessage ?: "Error al borrar datos en la nube"
+                }
             } else {
-                _statusBanner.value = res.exceptionOrNull()?.localizedMessage ?: "Error al borrar datos en la nube"
+                _statusBanner.value = "Todos tus datos locales han sido eliminados."
+                onWiped()
             }
         }
     }

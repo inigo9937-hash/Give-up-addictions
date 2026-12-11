@@ -65,11 +65,13 @@ import java.util.Locale
 
 @Composable
 fun PrivacyAndSettingsScreen(
+    isAuthenticated: Boolean,
     language: AppLanguage,
     strings: RebornStrings,
     prefs: LocalSecurityPrefs,
     localItemsCount: Int,
     backups: List<EncryptedBackup>,
+    onAuthSuccess: () -> Unit,
     onCreateBackup: () -> Unit,
     onSetTheme: (ThemeMode) -> Unit,
     onSetLanguage: (AppLanguage) -> Unit,
@@ -128,36 +130,57 @@ fun PrivacyAndSettingsScreen(
                             "• GPS geofences, wearable biometrics, journal, letters, and photos never leave your device.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    HybridLayerBadge(isLocal = false, label = "${backups.size} backups cifrados en servidor")
+                    HybridLayerBadge(
+                        isLocal = false,
+                        label = if (isAuthenticated) {
+                            "${backups.size} backups cifrados en servidor"
+                        } else if (language == AppLanguage.ES) {
+                            "Modo local · Sin cuenta en la nube"
+                        } else {
+                            "Local mode · No cloud account"
+                        },
+                    )
                 }
             }
         }
 
-        // Encrypted Cloud Backup
+        // Encrypted Cloud Backup (or Optional Google Connect)
         item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                shape = RoundedCornerShape(20.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(strings.backupTitle, style = MaterialTheme.typography.titleMedium)
-                    Button(
-                        onClick = onCreateBackup,
-                        modifier = Modifier.fillMaxWidth().testTag("create_encrypted_backup_button"),
-                    ) {
-                        Icon(Icons.Filled.CloudUpload, contentDescription = null)
-                        Spacer(Modifier.size(8.dp))
-                        Text(if (language == AppLanguage.ES) "Subir backup cifrado AES-256" else "Upload AES-256 encrypted backup")
-                    }
-                    val fmt = SimpleDateFormat("dd MMM · HH:mm", Locale.getDefault())
-                    backups.take(3).forEach { b ->
-                        val ts = b.createdAt?.toDate() ?: Date()
-                        Text(
-                            "• ${b.deviceLabel} · ${b.entryCount} items · ${fmt.format(ts)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+            if (!isAuthenticated) {
+                OptionalGoogleConnectCard(
+                    language = language,
+                    title = strings.backupTitle,
+                    description = if (language == AppLanguage.ES)
+                        "Conecta tu cuenta de Google opcionalmente si quieres subir backups cifrados AES-256 o sincronizar tu progreso entre dispositivos."
+                    else
+                        "Optionally connect your Google account to upload AES-256 encrypted backups or sync progress across devices.",
+                    onAuthSuccess = onAuthSuccess,
+                )
+            } else {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(strings.backupTitle, style = MaterialTheme.typography.titleMedium)
+                        Button(
+                            onClick = onCreateBackup,
+                            modifier = Modifier.fillMaxWidth().testTag("create_encrypted_backup_button"),
+                        ) {
+                            Icon(Icons.Filled.CloudUpload, contentDescription = null)
+                            Spacer(Modifier.size(8.dp))
+                            Text(if (language == AppLanguage.ES) "Subir backup cifrado AES-256" else "Upload AES-256 encrypted backup")
+                        }
+                        val fmt = SimpleDateFormat("dd MMM · HH:mm", Locale.getDefault())
+                        backups.take(3).forEach { b ->
+                            val ts = b.createdAt?.toDate() ?: Date()
+                            Text(
+                                "• ${b.deviceLabel} · ${b.entryCount} items · ${fmt.format(ts)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
@@ -273,13 +296,15 @@ fun PrivacyAndSettingsScreen(
                         Spacer(Modifier.size(8.dp))
                         Text(if (language == AppLanguage.ES) "Política de Privacidad (GDPR / LOPD-GDD / HIPAA)" else "Privacy Policy (GDPR / HIPAA)")
                     }
-                    OutlinedButton(
-                        onClick = onSignOut,
-                        modifier = Modifier.fillMaxWidth().testTag("sign_out_button"),
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
-                        Spacer(Modifier.size(8.dp))
-                        Text(if (language == AppLanguage.ES) "Cerrar sesión de Google" else "Sign out of Google")
+                    if (isAuthenticated) {
+                        OutlinedButton(
+                            onClick = onSignOut,
+                            modifier = Modifier.fillMaxWidth().testTag("sign_out_button"),
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
+                            Spacer(Modifier.size(8.dp))
+                            Text(if (language == AppLanguage.ES) "Cerrar sesión de Google" else "Sign out of Google")
+                        }
                     }
                     Button(
                         onClick = { showWipeDialog = true },

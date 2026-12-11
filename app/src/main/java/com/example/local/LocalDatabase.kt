@@ -38,6 +38,12 @@ interface GeofenceDao {
 
     @Query("DELETE FROM location_events WHERE userId = :userId")
     suspend fun deleteAllEvents(userId: String)
+
+    @Query("UPDATE geofence_zones SET userId = :toUserId WHERE userId = :fromUserId")
+    suspend fun migrateZones(fromUserId: String, toUserId: String)
+
+    @Query("UPDATE location_events SET userId = :toUserId WHERE userId = :fromUserId")
+    suspend fun migrateEvents(fromUserId: String, toUserId: String)
 }
 
 @Dao
@@ -77,6 +83,15 @@ interface VaultDao {
 
     @Query("DELETE FROM personal_photos WHERE userId = :userId")
     suspend fun deleteAllPhotos(userId: String)
+
+    @Query("UPDATE journal_entries SET userId = :toUserId WHERE userId = :fromUserId")
+    suspend fun migrateJournal(fromUserId: String, toUserId: String)
+
+    @Query("UPDATE future_letters SET userId = :toUserId WHERE userId = :fromUserId")
+    suspend fun migrateLetters(fromUserId: String, toUserId: String)
+
+    @Query("UPDATE personal_photos SET userId = :toUserId WHERE userId = :fromUserId")
+    suspend fun migratePhotos(fromUserId: String, toUserId: String)
 }
 
 @Dao
@@ -98,6 +113,12 @@ interface WellnessLocalDao {
 
     @Query("DELETE FROM craving_logs WHERE userId = :userId")
     suspend fun deleteAllCravings(userId: String)
+
+    @Query("UPDATE biometric_snapshots SET userId = :toUserId WHERE userId = :fromUserId")
+    suspend fun migrateBiometrics(fromUserId: String, toUserId: String)
+
+    @Query("UPDATE craving_logs SET userId = :toUserId WHERE userId = :fromUserId")
+    suspend fun migrateCravings(fromUserId: String, toUserId: String)
 }
 
 @Database(
@@ -117,6 +138,17 @@ abstract class LocalDatabase : RoomDatabase() {
     abstract fun geofenceDao(): GeofenceDao
     abstract fun vaultDao(): VaultDao
     abstract fun wellnessLocalDao(): WellnessLocalDao
+
+    suspend fun migrateGuestDataToUser(fromUserId: String, toUserId: String) {
+        if (fromUserId == toUserId) return
+        geofenceDao().migrateZones(fromUserId, toUserId)
+        geofenceDao().migrateEvents(fromUserId, toUserId)
+        vaultDao().migrateJournal(fromUserId, toUserId)
+        vaultDao().migrateLetters(fromUserId, toUserId)
+        vaultDao().migratePhotos(fromUserId, toUserId)
+        wellnessLocalDao().migrateBiometrics(fromUserId, toUserId)
+        wellnessLocalDao().migrateCravings(fromUserId, toUserId)
+    }
 
     suspend fun wipeAllUserData(userId: String) {
         geofenceDao().deleteAllZones(userId)

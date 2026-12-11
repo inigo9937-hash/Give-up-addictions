@@ -20,10 +20,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Psychology
@@ -60,6 +64,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.cloud.AddictionType
 import com.example.cloud.TreeStage
 import com.example.cloud.UserProfile
@@ -88,6 +94,8 @@ fun HomeScreen(
     language: AppLanguage,
     strings: RebornStrings,
     visualMode: VisualCompanionMode,
+    goalTitle: String,
+    goalTargetEur: Double,
     geofences: List<GeofenceZoneEntity>,
     calendarRisks: List<CalendarRiskEvent>,
     onVisualModeChange: (VisualCompanionMode) -> Unit,
@@ -99,6 +107,7 @@ fun HomeScreen(
     onAddGeofence: (label: String) -> Unit,
     onScanCalendar: () -> Unit,
     onTestCalendarTitle: (String) -> Unit,
+    onOpenHealthSimulators: () -> Unit,
 ) {
     val context = LocalContext.current
     val cleanDays = profile.cleanDays.toInt()
@@ -111,6 +120,7 @@ fun HomeScreen(
     var showZoneDialog by remember { mutableStateOf(false) }
     var showCalendarTestDialog by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
+    var showRelapseSimDialog by remember { mutableStateOf(false) }
 
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -294,6 +304,79 @@ fun HomeScreen(
                     Spacer(Modifier.size(6.dp))
                     Text(
                         if (language == AppLanguage.ES) "Impulso / NRT" else "Craving / NRT",
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        // Visual Impact & Consequences Simulator Teaser Card + "Just One" Reality Check
+        item {
+            val yearlySavings = profile.dailyCostEur * 365.0
+            val goalPct = ((savedEur / goalTargetEur.coerceAtLeast(20.0)) * 100.0).toInt().coerceIn(0, 100)
+            val organ = remember(addiction) { com.example.ui.components.OrganFocus.defaultFor(addiction) }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Card(
+                    onClick = onOpenHealthSimulators,
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF0A120F)),
+                    shape = RoundedCornerShape(22.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("home_consequences_teaser_card"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        androidx.compose.foundation.Image(
+                            painter = androidx.compose.ui.res.painterResource(id = organ.drawableRes),
+                            contentDescription = organ.labelEs,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier
+                                .size(72.dp)
+                                .clip(RoundedCornerShape(14.dp)),
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = if (language == AppLanguage.ES)
+                                    "Impacto en ${organ.labelEs} y Simuladores"
+                                else
+                                    "${organ.labelEn} Impact & Simulators",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Color.White,
+                            )
+                            Text(
+                                text = if (language == AppLanguage.ES)
+                                    String.format(Locale.US, "1 año: ±%.0f € · Meta '$goalTitle': $goalPct%%", yearlySavings)
+                                else
+                                    String.format(Locale.US, "1 yr: ±%.0f € · Goal '$goalTitle': $goalPct%%", yearlySavings),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.78f),
+                            )
+                        }
+                        Icon(
+                            Icons.Filled.Warning,
+                            contentDescription = null,
+                            tint = DawnAmber,
+                        )
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = { showRelapseSimDialog = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("home_single_relapse_button"),
+                ) {
+                    Icon(Icons.Filled.Bolt, contentDescription = null, tint = TerracottaAlert, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text(
+                        if (language == AppLanguage.ES)
+                            "¿Dudas hoy? Simula '¿y si caigo solo una vez?'"
+                        else
+                            "Having urges? Simulate 'what if I have just one?'",
                         maxLines = 1,
                     )
                 }
@@ -551,6 +634,49 @@ fun HomeScreen(
                 TextButton(onClick = { showResetConfirm = false }) { Text(if (language == AppLanguage.ES) "Cancelar" else "Cancel") }
             },
         )
+    }
+
+    if (showRelapseSimDialog) {
+        Dialog(
+            onDismissRequest = { showRelapseSimDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        androidx.compose.material3.IconButton(
+                            onClick = { showRelapseSimDialog = false },
+                            modifier = Modifier
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(Color.Black.copy(alpha = 0.65f)),
+                        ) {
+                            Icon(Icons.Filled.Close, contentDescription = "Cerrar simulador", tint = Color.White)
+                        }
+                    }
+                    com.example.ui.components.SingleRelapseImpactCard(
+                        addictionType = addiction,
+                        cleanDays = cleanDays,
+                        language = language,
+                        onActivateShield = {
+                            showRelapseSimDialog = false
+                            onActivateShield()
+                        },
+                        onLogResisted = {
+                            onLogCraving("Simulador Solo Uno", 8, "Análisis de impacto", true)
+                            showRelapseSimDialog = false
+                        },
+                    )
+                }
+            }
+        }
     }
 }
 

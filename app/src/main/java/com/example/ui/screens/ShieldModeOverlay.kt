@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
@@ -44,7 +46,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.cloud.AddictionType
 import com.example.local.AppLanguage
+import com.example.ui.components.ShieldOrganMotivationPanel
 import com.example.ui.theme.DawnAmber
 import com.example.ui.theme.ForestDeep
 import com.example.ui.theme.SageGlow
@@ -53,6 +57,8 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun ShieldModeOverlay(
+    addictionType: AddictionType,
+    cleanDays: Int,
     language: AppLanguage,
     onDeactivate: () -> Unit,
     onLogResisted: () -> Unit,
@@ -112,7 +118,9 @@ fun ShieldModeOverlay(
         }
 
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -178,7 +186,7 @@ fun ShieldModeOverlay(
                 shape = RoundedCornerShape(20.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = if (language == AppLanguage.ES) "Anclaje rápido (5-4-3-2-1):" else "Quick grounding:",
                         style = MaterialTheme.typography.labelLarge,
@@ -191,6 +199,11 @@ fun ShieldModeOverlay(
                             "• Drink a glass of cold water\n• Step 50 meters away from the trigger zone\n• Cycles completed: $cyclesCompleted",
                         style = MaterialTheme.typography.bodyMedium,
                         color = SageSoft,
+                    )
+                    ShieldOrganMotivationPanel(
+                        addictionType = addictionType,
+                        cleanDays = cleanDays,
+                        language = language,
                     )
                 }
             }

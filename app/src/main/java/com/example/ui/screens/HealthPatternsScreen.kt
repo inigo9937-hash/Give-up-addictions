@@ -41,21 +41,36 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.cloud.AddictionType
 import com.example.local.AppLanguage
 import com.example.local.BiometricSnapshotEntity
 import com.example.ui.PatternSummary
 import com.example.ui.RebornStrings
+import com.example.ui.components.ConsequencesSimulatorCard
+import com.example.ui.components.DiseasesAndDeteriorationCard
+import com.example.ui.components.EnvironmentAndRealGoalsCard
 import com.example.ui.components.HybridLayerBadge
+import com.example.ui.components.OrganImpactComparisonCard
+import com.example.ui.components.SingleRelapseImpactCard
+import com.example.ui.components.VisibleAgingConsequencesCard
 import com.example.ui.theme.DawnAmber
 import com.example.ui.theme.SageGlow
 
 @Composable
 fun HealthPatternsScreen(
+    addictionType: AddictionType,
+    dailyCostEur: Double,
+    dailyUnits: Int,
     cleanDays: Int,
+    goalTitle: String,
+    goalTargetEur: Double,
     language: AppLanguage,
     strings: RebornStrings,
     biometrics: List<BiometricSnapshotEntity>,
     patternSummary: PatternSummary,
+    onSaveGoal: (title: String, targetEur: Double) -> Unit,
+    onActivateShield: () -> Unit,
+    onLogResisted: () -> Unit,
     onAddBiometric: (hr: Int, hrv: Int, stress: Int, sleep: Float, source: String) -> Unit,
 ) {
     var showBiometricDialog by remember { mutableStateOf(false) }
@@ -74,11 +89,73 @@ fun HealthPatternsScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = if (language == AppLanguage.ES) "Salud y Patrones Locales" else "Local Health & Patterns",
+                    text = if (language == AppLanguage.ES) "Salud y Simulador de Impacto" else "Health & Impact Simulator",
                     style = MaterialTheme.typography.headlineMedium,
                 )
                 HybridLayerBadge(isLocal = true, label = strings.localBadge)
             }
+        }
+
+        // Visual Anatomical Impact (Damaged vs. Recovering Organs)
+        item {
+            OrganImpactComparisonCard(
+                addictionType = addictionType,
+                cleanDays = cleanDays,
+                language = language,
+            )
+        }
+
+        // Clinical Associated Diseases & Progressive Deterioration Stages
+        item {
+            DiseasesAndDeteriorationCard(
+                defaultAddictionType = addictionType,
+                language = language,
+            )
+        }
+
+        // Interactive Economic & Health Consequences Simulator
+        item {
+            ConsequencesSimulatorCard(
+                addictionType = addictionType,
+                dailyCostEur = dailyCostEur,
+                dailyUnits = dailyUnits,
+                cleanDays = cleanDays,
+                language = language,
+            )
+        }
+
+        // Option 1: Hour-by-hour "Just One" Relapse Simulator
+        item {
+            SingleRelapseImpactCard(
+                addictionType = addictionType,
+                cleanDays = cleanDays,
+                language = language,
+                onActivateShield = onActivateShield,
+                onLogResisted = onLogResisted,
+            )
+        }
+
+        // Option 3: Visible Aging & Daily Consequences (1, 3, 5 Years)
+        item {
+            VisibleAgingConsequencesCard(
+                addictionType = addictionType,
+                cleanDays = cleanDays,
+                language = language,
+            )
+        }
+
+        // Option 4: Real-Life Savings Goal & Family Environment Impact
+        item {
+            EnvironmentAndRealGoalsCard(
+                addictionType = addictionType,
+                cleanDays = cleanDays,
+                dailyCostEur = dailyCostEur,
+                dailyUnits = dailyUnits,
+                goalTitle = goalTitle,
+                goalTargetEur = goalTargetEur,
+                language = language,
+                onSaveGoal = onSaveGoal,
+            )
         }
 
         // Biological recovery milestones

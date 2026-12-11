@@ -104,6 +104,7 @@ private enum class CommunityTab { FORUM, RANKINGS, TELEMED }
 
 @Composable
 fun CommunityAndTelemedScreen(
+    isAuthenticated: Boolean,
     alias: String,
     language: AppLanguage,
     strings: RebornStrings,
@@ -114,6 +115,7 @@ fun CommunityAndTelemedScreen(
     appointmentsState: UiState<List<TelemedAppointment>>,
     selectedPostId: String?,
     commentsState: UiState<List<PostComment>>,
+    onAuthSuccess: () -> Unit,
     onCreatePost: (PostCategory, String, String) -> Unit,
     onSupportPost: (String) -> Unit,
     onSelectPostComments: (String?) -> Unit,
@@ -150,26 +152,39 @@ fun CommunityAndTelemedScreen(
                 }
             }
 
-            item {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    val tabs = listOf(
-                        CommunityTab.FORUM to (if (language == AppLanguage.ES) "Foro" else "Forum"),
-                        CommunityTab.RANKINGS to "Rankings",
-                        CommunityTab.TELEMED to (if (language == AppLanguage.ES) "Telemedicina" else "Telemed"),
+            if (!isAuthenticated) {
+                item {
+                    OptionalGoogleConnectCard(
+                        language = language,
+                        title = if (language == AppLanguage.ES) "Conecta tu cuenta para entrar a la Tribu" else "Connect your account to join the Tribe",
+                        description = if (language == AppLanguage.ES)
+                            "Estás usando Reborn en modo local privado. Si deseas participar en foros por seudónimo, ver rankings o agendar telemedicina, conecta tu cuenta de Google cuando quieras. Tu progreso local se conservará."
+                        else
+                            "You are using Reborn in private local mode. Connect Google anytime to join pseudonym forums, view rankings, or book telemedicine. Your local progress will be migrated automatically.",
+                        onAuthSuccess = onAuthSuccess,
                     )
-                    tabs.forEachIndexed { idx, (tab, title) ->
-                        SegmentedButton(
-                            selected = activeTab == tab,
-                            onClick = { activeTab = tab },
-                            shape = SegmentedButtonDefaults.itemShape(idx, tabs.size),
-                        ) {
-                            Text(title, maxLines = 1)
+                }
+            } else {
+                item {
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        val tabs = listOf(
+                            CommunityTab.FORUM to (if (language == AppLanguage.ES) "Foro" else "Forum"),
+                            CommunityTab.RANKINGS to "Rankings",
+                            CommunityTab.TELEMED to (if (language == AppLanguage.ES) "Telemedicina" else "Telemed"),
+                        )
+                        tabs.forEachIndexed { idx, (tab, title) ->
+                            SegmentedButton(
+                                selected = activeTab == tab,
+                                onClick = { activeTab = tab },
+                                shape = SegmentedButtonDefaults.itemShape(idx, tabs.size),
+                            ) {
+                                Text(title, maxLines = 1)
+                            }
                         }
                     }
                 }
-            }
 
-            when (activeTab) {
+                when (activeTab) {
                 CommunityTab.FORUM -> {
                     if (teenModeEnabled && !forumUnlockedForTeen) {
                         item {
@@ -395,10 +410,11 @@ fun CommunityAndTelemedScreen(
                         }
                     }
                 }
+                }
             }
         }
 
-        if (activeTab == CommunityTab.FORUM && (!teenModeEnabled || forumUnlockedForTeen)) {
+        if (isAuthenticated && activeTab == CommunityTab.FORUM && (!teenModeEnabled || forumUnlockedForTeen)) {
             FloatingActionButton(
                 onClick = { showCreatePost = true },
                 modifier = Modifier
