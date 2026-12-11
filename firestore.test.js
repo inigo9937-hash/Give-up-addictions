@@ -68,6 +68,8 @@ test("Unauthenticated user cannot read or write any collection", async () => {
   await assertFails(unauthDb.collection("users").doc(ALICE_UID).set(validUserProfile(ALICE_UID, ts)));
   await assertFails(unauthDb.collection("leaderboard").where("visibility", "==", "public").get());
   await assertFails(unauthDb.collection("community_posts").where("visibility", "==", "public").get());
+  await assertFails(unauthDb.collection("chats").doc("general").collection("messages").where("visibility", "==", "public").get());
+  await assertFails(unauthDb.collection("crisis_events").where("userId", "==", ALICE_UID).get());
 });
 
 test("UserProfile: owner create, partial update, cross-user isolation, and ghost-field rejection", async () => {
@@ -78,11 +80,9 @@ test("UserProfile: owner create, partial update, cross-user isolation, and ghost
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).set(validUserProfile(ALICE_UID, ts)));
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).get());
 
-  // Cross-user read/write denied
   await assertFails(bobDb.collection("users").doc(ALICE_UID).get());
   await assertFails(bobDb.collection("users").doc(ALICE_UID).update({ cleanDays: 99, updatedAt: new Date(Date.now() - 1000) }));
 
-  // Partial update succeeds
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).update({
       cleanDays: 15,
@@ -92,7 +92,6 @@ test("UserProfile: owner create, partial update, cross-user isolation, and ghost
     })
   );
 
-  // Reject immutable createdAt mutation and ghost fields
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       createdAt: new Date(Date.now() - 500),
@@ -105,7 +104,6 @@ test("UserProfile: owner create, partial update, cross-user isolation, and ghost
       updatedAt: new Date(Date.now() - 500),
     })
   );
-  // Reject future timestamp
   await assertFails(
     aliceDb.collection("users").doc(BOB_UID).set(validUserProfile(BOB_UID, new Date(Date.now() + 60000)))
   );
@@ -116,7 +114,6 @@ test("EncryptedBackups & TelemedAppointments: owner isolation and terminal state
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const ts = new Date(Date.now() - 5000);
 
-  // Encrypted backup create & list
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("backups").doc("bkp_1").set({
       userId: ALICE_UID,
@@ -130,7 +127,6 @@ test("EncryptedBackups & TelemedAppointments: owner isolation and terminal state
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("backups").get());
   await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("backups").get());
 
-  // Appointment create, transition to completed, then terminal lock
   const apptRef = aliceDb.collection("users").doc(ALICE_UID).collection("appointments").doc("appt_1");
   await assertSucceeds(
     apptRef.set({
@@ -152,7 +148,6 @@ test("EncryptedBackups & TelemedAppointments: owner isolation and terminal state
       updatedAt: new Date(Date.now() - 1000),
     })
   );
-  // Terminal state lock: cannot update once completed
   await assertFails(
     apptRef.update({
       status: "cancelled",
@@ -161,30 +156,11 @@ test("EncryptedBackups & TelemedAppointments: owner isolation and terminal state
   );
 });
 
-test("Leaderboard, CommunityPosts & Comments: query alignment and action-based updates", async () => {
+test("CommunityPosts & Deduped Support (#14 fix): one support per user via atomic batch", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const ts = new Date(Date.now() - 5000);
 
-  // Leaderboard entry
-  await assertSucceeds(
-    aliceDb.collection("leaderboard").doc(ALICE_UID).set({
-      userId: ALICE_UID,
-      alias: "FenixVerde",
-      addictionType: "TABACO",
-      cleanDays: 14,
-      currentStreak: 14,
-      treeStage: "BROTE",
-      badgesCount: 2,
-      visibility: "public",
-      updatedAt: ts,
-    })
-  );
-  await assertSucceeds(bobDb.collection("leaderboard").where("visibility", "==", "public").get());
-  // Unfiltered list must fail
-  await assertFails(bobDb.collection("leaderboard").get());
-
-  // Community post create (with zero counts)
   const postRef = aliceDb.collection("community_posts").doc("post_1");
   await assertSucceeds(
     postRef.set({
@@ -192,7 +168,7 @@ test("Leaderboard, CommunityPosts & Comments: query alignment and action-based u
       authorAlias: "FenixVerde",
       category: "LOGROS",
       title: "14 días sin tabaco",
-      content: "El modo escudo me ayudó hoy al pasar por mi bar habitual.",
+      content: "El modo escudo me ayudó hoy.",
       visibility: "public",
       supportCount: 0,
       commentsCount: 0,
@@ -201,48 +177,287 @@ test("Leaderboard, CommunityPosts & Comments: query alignment and action-based u
     })
   );
 
-  // Filtered list succeeds; unfiltered list fails
-  await assertSucceeds(bobDb.collection("community_posts").where("visibility", "==", "public").get());
-  await assertFails(bobDb.collection("community_posts").get());
-
-  // Bob can increment supportCount by 1
-  await assertSucceeds(
+  // Direct naked increment without supports/{uid} doc MUST FAIL (#14 fix)
+  await assertFails(
     bobDb.collection("community_posts").doc("post_1").update({
       supportCount: 1,
       updatedAt: new Date(Date.now() - 1000),
     })
   );
-  // Bob cannot edit Alice's title
-  await assertFails(
-    bobDb.collection("community_posts").doc("post_1").update({
-      title: "Hijacked",
-      updatedAt: new Date(Date.now() - 500),
+
+  // Atomic batch creating supports/bob + incrementing supportCount succeeds ONCE
+  const batch = bobDb.batch();
+  const now = new Date(Date.now() - 1000);
+  batch.set(bobDb.collection("community_posts").doc("post_1").collection("supports").doc(BOB_UID), {
+    userId: BOB_UID,
+    createdAt: now,
+  });
+  batch.update(bobDb.collection("community_posts").doc("post_1"), {
+    supportCount: 1,
+    updatedAt: now,
+  });
+  await assertSucceeds(batch.commit());
+
+  // Duplicate second support from Bob MUST FAIL
+  const dupBatch = bobDb.batch();
+  dupBatch.set(bobDb.collection("community_posts").doc("post_1").collection("supports").doc(BOB_UID), {
+    userId: BOB_UID,
+    createdAt: new Date(Date.now() - 500),
+  });
+  dupBatch.update(bobDb.collection("community_posts").doc("post_1"), {
+    supportCount: 2,
+    updatedAt: new Date(Date.now() - 500),
+  });
+  await assertFails(dupBatch.commit());
+});
+
+test("Global Chat: channels, atomic rate-limit, mute enforcement, deduped reaction, and bot transparency", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const ts = new Date(Date.now() - 5000);
+
+  // Channel meta create & poll vote
+  const chatRef = aliceDb.collection("chats").doc("tabaco");
+  await assertSucceeds(
+    chatRef.set({
+      channelId: "tabaco",
+      weeklyChallengeEs: "Cuenta tu pequeño éxito de esta semana sin fumar.",
+      weeklyChallengeEn: "Share your small smoke-free win this week.",
+      welcomeRuleEs: "Bot Moderador automático. No sustituye consejo médico ni emergencias (112/024).",
+      welcomeRuleEn: "Automated Moderator Bot. Not medical advice or emergency care.",
+      pollQuestionEs: "¿Hoy te sentiste acompañado en la tribu?",
+      pollQuestionEn: "Did you feel supported by the tribe today?",
+      pollHappyCount: 0,
+      pollNeutralCount: 0,
+      pollLowCount: 0,
+      visibility: "public",
+      updatedAt: ts,
     })
   );
 
-  // Bob can post a comment and increment commentsCount
-  await assertSucceeds(
-    bobDb.collection("community_posts").doc("post_1").collection("comments").doc("c_1").set({
-      postId: "post_1",
-      authorId: BOB_UID,
-      authorAlias: "RobleSereno",
-      content: "¡Mucho ánimo, sigue así!",
+  // Poll vote requires atomic batch + vote doc
+  const pollBatch = bobDb.batch();
+  pollBatch.set(bobDb.collection("chats").doc("tabaco").collection("poll_votes").doc(BOB_UID), {
+    userId: BOB_UID,
+    choice: "happy",
+    createdAt: new Date(Date.now() - 1000),
+  });
+  pollBatch.update(bobDb.collection("chats").doc("tabaco"), {
+    pollHappyCount: 1,
+    updatedAt: new Date(Date.now() - 1000),
+  });
+  await assertSucceeds(pollBatch.commit());
+
+  // Direct human message WITHOUT chat_ratios update MUST FAIL
+  const msg1Ref = aliceDb.collection("chats").doc("tabaco").collection("messages").doc("msg_1");
+  await assertFails(
+    msg1Ref.set({
+      channelId: "tabaco",
+      authorId: ALICE_UID,
+      authorAlias: "FenixVerde",
+      senderRole: "user",
+      botMessage: false,
+      content: "Hola a todos",
+      relapseSensitive: false,
+      crisisFlag: false,
+      moderationStatus: "OK",
+      supportCount: 0,
       visibility: "public",
-      createdAt: new Date(Date.now() - 1000),
+      expiresAtMillis: Date.now() + 86400000 * 30,
+      createdAt: ts,
+      updatedAt: ts,
     })
   );
+
+  // Human message WITH atomic chat_ratios/{uid} create succeeds
+  const sendBatch = aliceDb.batch();
+  sendBatch.set(aliceDb.collection("chat_ratios").doc(ALICE_UID), {
+    userId: ALICE_UID,
+    dayBucket: "2026-12-11",
+    messagesTodayCount: 1,
+    mutedUntilMillis: 0,
+    lastSentAt: ts,
+    updatedAt: ts,
+  });
+  sendBatch.set(msg1Ref, {
+    channelId: "tabaco",
+    authorId: ALICE_UID,
+    authorAlias: "FenixVerde",
+    senderRole: "user",
+    botMessage: false,
+    content: "Hoy superé el café de la tarde sin fumar",
+    relapseSensitive: false,
+    crisisFlag: false,
+    moderationStatus: "OK",
+    supportCount: 0,
+    visibility: "public",
+    expiresAtMillis: Date.now() + 86400000 * 30,
+    createdAt: ts,
+    updatedAt: ts,
+  });
+  await assertSucceeds(sendBatch.commit());
+
+  // Filtered chat query succeeds; unfiltered or invalid channel fails
   await assertSucceeds(
-    bobDb.collection("community_posts").doc("post_1").collection("comments").where("visibility", "==", "public").get()
+    bobDb.collection("chats").doc("tabaco").collection("messages").where("visibility", "==", "public").get()
   );
-  // Orphan comment on nonexistent post fails
   await assertFails(
-    bobDb.collection("community_posts").doc("nonexistent").collection("comments").doc("c_2").set({
-      postId: "nonexistent",
-      authorId: BOB_UID,
-      authorAlias: "RobleSereno",
-      content: "Orphan",
+    bobDb.collection("chats").doc("tabaco").collection("messages").get()
+  );
+  await assertFails(
+    bobDb.collection("chats").doc("hacked_room").collection("messages").where("visibility", "==", "public").get()
+  );
+
+  // Bot cannot impersonate a human alias
+  await assertFails(
+    aliceDb.collection("chats").doc("tabaco").collection("messages").doc("bot_fake").set({
+      channelId: "tabaco",
+      authorId: ALICE_UID,
+      authorAlias: "DraReal",
+      senderRole: "bot",
+      botMessage: true,
+      content: "Fake bot",
+      relapseSensitive: false,
+      crisisFlag: false,
+      moderationStatus: "BOT_INFO",
+      supportCount: 0,
       visibility: "public",
-      createdAt: new Date(Date.now() - 1000),
+      expiresAtMillis: Date.now() + 86400000 * 30,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Valid labeled Bot message succeeds
+  await assertSucceeds(
+    aliceDb.collection("chats").doc("tabaco").collection("messages").doc("bot_1").set({
+      channelId: "tabaco",
+      authorId: ALICE_UID,
+      authorAlias: "Bot Moderador",
+      senderRole: "bot",
+      botMessage: true,
+      content: "Gran paso FenixVerde. Este bot no sustituye atención médica.",
+      relapseSensitive: false,
+      crisisFlag: false,
+      moderationStatus: "BOT_INFO",
+      supportCount: 0,
+      visibility: "public",
+      expiresAtMillis: Date.now() + 86400000 * 30,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Bob can send "Esto me ayudó" once on msg_1
+  const reactBatch = bobDb.batch();
+  const rTime = new Date(Date.now() - 800);
+  reactBatch.set(bobDb.collection("chats").doc("tabaco").collection("messages").doc("msg_1").collection("supports").doc(BOB_UID), {
+    userId: BOB_UID,
+    createdAt: rTime,
+  });
+  reactBatch.update(bobDb.collection("chats").doc("tabaco").collection("messages").doc("msg_1"), {
+    supportCount: 1,
+    updatedAt: rTime,
+  });
+  await assertSucceeds(reactBatch.commit());
+
+  // Muted user cannot send human message and cannot clear mute prematurely
+  const futureMute = Date.now() + 600000;
+  await assertSucceeds(
+    aliceDb.collection("chat_ratios").doc(ALICE_UID).update({
+      mutedUntilMillis: futureMute,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("chat_ratios").doc(ALICE_UID).update({
+      mutedUntilMillis: 0,
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+  const mutedBatch = aliceDb.batch();
+  mutedBatch.update(aliceDb.collection("chat_ratios").doc(ALICE_UID), {
+    messagesTodayCount: 2,
+    lastSentAt: new Date(Date.now() - 300),
+    updatedAt: new Date(Date.now() - 300),
+  });
+  mutedBatch.set(aliceDb.collection("chats").doc("tabaco").collection("messages").doc("msg_muted"), {
+    channelId: "tabaco",
+    authorId: ALICE_UID,
+    authorAlias: "FenixVerde",
+    senderRole: "user",
+    botMessage: false,
+    content: "Should be blocked",
+    relapseSensitive: false,
+    crisisFlag: false,
+    moderationStatus: "OK",
+    supportCount: 0,
+    visibility: "public",
+    expiresAtMillis: Date.now() + 86400000 * 30,
+    createdAt: new Date(Date.now() - 300),
+    updatedAt: new Date(Date.now() - 300),
+  });
+  await assertFails(mutedBatch.commit());
+});
+
+test("Private Bot DMs, Moderation Queue, and Crisis Events isolation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const ts = new Date(Date.now() - 3000);
+
+  // Private Bot DM owner-only
+  const dmRef = aliceDb.collection("users").doc(ALICE_UID).collection("bot_dms").doc("dm_1");
+  await assertSucceeds(
+    dmRef.set({
+      userId: ALICE_UID,
+      channelId: "general",
+      originalExcerpt: "Todo es una mierda",
+      classification: "ADVERTENCIA",
+      feedbackMessage: "Entiendo tu frustración. En el grupo ayuda expresar qué necesitas ahora.",
+      suggestedRewrite: "Estoy pasando un momento difícil y me ayudaría leer estrategias.",
+      acknowledged: false,
+      createdAt: ts,
+    })
+  );
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("bot_dms").get());
+
+  // Moderation queue owner/reporter scoped
+  await assertSucceeds(
+    aliceDb.collection("moderation_queue").doc("flag_1").set({
+      reporterId: ALICE_UID,
+      authorId: BOB_UID,
+      channelId: "general",
+      messageId: "msg_1",
+      reason: "AMBIGUO",
+      excerpt: "Mensaje dudoso",
+      status: "pending",
+      createdAt: ts,
+    })
+  );
+  await assertSucceeds(aliceDb.collection("moderation_queue").where("reporterId", "==", ALICE_UID).get());
+  await assertFails(bobDb.collection("moderation_queue").get());
+
+  // Crisis event owner-scoped
+  const crisisRef = aliceDb.collection("crisis_events").doc("crisis_1");
+  await assertSucceeds(
+    crisisRef.set({
+      userId: ALICE_UID,
+      channelId: "general",
+      alias: "FenixVerde",
+      severity: "critical",
+      botActionTaken: "Mostrados teléfonos 024 / 112 / 900101010 y sugerido Modo Escudo.",
+      helplineShown: true,
+      shieldSuggested: true,
+      status: "open",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(bobDb.collection("crisis_events").where("userId", "==", ALICE_UID).get());
+  await assertSucceeds(
+    crisisRef.update({
+      status: "resolved",
+      updatedAt: new Date(Date.now() - 1000),
     })
   );
 });

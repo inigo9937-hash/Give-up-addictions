@@ -84,6 +84,8 @@ fun PrivacyAndSettingsScreen(
 ) {
     val context = LocalContext.current
     var showPinDialog by remember { mutableStateOf(false) }
+    var showTeenPinDialog by remember { mutableStateOf(false) }
+    var pendingTeenEnable by remember { mutableStateOf(true) }
     var showPrivacyPolicyDialog by remember { mutableStateOf(false) }
     var showWipeDialog by remember { mutableStateOf(false) }
 
@@ -246,7 +248,10 @@ fun PrivacyAndSettingsScreen(
                         }
                         Switch(
                             checked = prefs.teenModeEnabled,
-                            onCheckedChange = { enabled -> onSetTeenMode(enabled, "") },
+                            onCheckedChange = { enabled ->
+                                pendingTeenEnable = enabled
+                                showTeenPinDialog = true
+                            },
                         )
                     }
 
@@ -361,6 +366,84 @@ fun PrivacyAndSettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showPrivacyPolicyDialog = false }) { Text("Entendido") }
+            },
+        )
+    }
+
+    if (showTeenPinDialog) {
+        var teenPin by remember { mutableStateOf("") }
+        var teenPinError by remember { mutableStateOf<String?>(null) }
+        val needsNewPin = pendingTeenEnable && prefs.guardianPinHash.isEmpty()
+        val needsVerifyDisable = !pendingTeenEnable && prefs.guardianPinHash.isNotEmpty()
+        AlertDialog(
+            onDismissRequest = { showTeenPinDialog = false },
+            title = {
+                Text(
+                    if (pendingTeenEnable) {
+                        if (language == AppLanguage.ES) "Activar Modo Adolescente" else "Enable Teen Mode"
+                    } else {
+                        if (language == AppLanguage.ES) "Desactivar Modo Adolescente" else "Disable Teen Mode"
+                    }
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = when {
+                            needsNewPin && language == AppLanguage.ES ->
+                                "Crea un PIN parental obligatorio (4-6 dígitos). El chat quedará separado en la Sala Joven."
+                            needsVerifyDisable && language == AppLanguage.ES ->
+                                "Introduce el PIN parental para desactivar la supervisión."
+                            pendingTeenEnable && language == AppLanguage.ES ->
+                                "El chat global cambiará a la Sala Joven protegida usando tu PIN parental existente (o introduce uno nuevo)."
+                            else -> "Confirm guardian PIN for Teen Supervision Mode."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    if (needsNewPin || needsVerifyDisable || pendingTeenEnable) {
+                        OutlinedTextField(
+                            value = teenPin,
+                            onValueChange = {
+                                teenPinError = null
+                                teenPin = it.filter { c -> c.isDigit() }.take(6)
+                            },
+                            label = { Text(if (language == AppLanguage.ES) "PIN parental (4-6 dígitos)" else "Guardian PIN (4-6 digits)") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                            isError = teenPinError != null,
+                            singleLine = true,
+                        )
+                    }
+                    if (teenPinError != null) {
+                        Text(teenPinError ?: "", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (pendingTeenEnable) {
+                        if (prefs.guardianPinHash.isEmpty() && teenPin.length < 4) {
+                            teenPinError = "Mínimo 4 dígitos obligatorios."
+                        } else if (teenPin.isNotEmpty() && teenPin.length < 4) {
+                            teenPinError = "Mínimo 4 dígitos."
+                        } else {
+                            onSetTeenMode(true, teenPin)
+                            showTeenPinDialog = false
+                        }
+                    } else {
+                        if (prefs.guardianPinHash.isNotEmpty() &&
+                            com.example.local.CryptoVault.hashPin(teenPin) != prefs.guardianPinHash
+                        ) {
+                            teenPinError = "PIN parental incorrecto."
+                        } else {
+                            onSetTeenMode(false, "")
+                            showTeenPinDialog = false
+                        }
+                    }
+                }) { Text(if (language == AppLanguage.ES) "Confirmar" else "Confirm") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTeenPinDialog = false }) { Text("Cancelar") }
             },
         )
     }

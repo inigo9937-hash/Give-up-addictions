@@ -451,18 +451,36 @@ fun OnboardingScreen(
             }
         }
 
+        var pinError by remember { mutableStateOf(false) }
+
+        if (teenMode && pinError) {
+            Text(
+                text = if (language == AppLanguage.ES)
+                    "Introduce un PIN parental de 4 a 6 dígitos para activar el Modo Adolescente."
+                else
+                    "Enter a 4-6 digit guardian PIN to enable Teen Mode.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+
         Button(
             onClick = {
-                onComplete(
-                    alias,
-                    selectedType,
-                    unitsText.toIntOrNull() ?: 10,
-                    costText.replace(',', '.').toDoubleOrNull() ?: 5.0,
-                    initialDaysText.toIntOrNull() ?: 0,
-                    teenMode,
-                    guardianPin,
-                    reminderHour,
-                )
+                if (teenMode && guardianPin.length < 4) {
+                    pinError = true
+                } else {
+                    pinError = false
+                    onComplete(
+                        alias,
+                        selectedType,
+                        unitsText.toIntOrNull() ?: 10,
+                        costText.replace(',', '.').toDoubleOrNull() ?: 5.0,
+                        initialDaysText.toIntOrNull() ?: 0,
+                        teenMode,
+                        guardianPin,
+                        reminderHour,
+                    )
+                }
             },
             modifier = Modifier
                 .fillMaxWidth()

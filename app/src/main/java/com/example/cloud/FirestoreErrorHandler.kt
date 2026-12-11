@@ -5,7 +5,6 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
-import org.json.JSONArray
 import org.json.JSONObject
 
 enum class OperationType(val value: String) {
@@ -15,6 +14,13 @@ enum class OperationType(val value: String) {
     LIST("list"),
     GET("get"),
     WRITE("write"),
+}
+
+private fun redactPathPii(path: String?): String? {
+    if (path == null) return null
+    return path.replace(Regex("(users|leaderboard|chat_ratios|supports|poll_votes)/[^/]+")) { match ->
+        "${match.groupValues[1]}/<redacted>"
+    }
 }
 
 fun handleFirestoreError(
@@ -33,26 +39,17 @@ fun handleFirestoreError(
         null
     }
 
-    val providerInfoList = currentUser?.providerData?.map { provider ->
-        JSONObject().apply {
-            put("providerId", provider.providerId)
-            put("email", provider.email)
-        }
-    } ?: emptyList()
-
-    val authInfoJson = JSONObject().apply {
-        put("userId", currentUser?.uid)
-        put("email", currentUser?.email)
-        put("emailVerified", currentUser?.isEmailVerified)
-        put("tenantId", currentUser?.tenantId)
-        put("providerInfo", JSONArray(providerInfoList))
+    // Privacy Fix #12: never log raw user emails or raw UIDs into Logcat
+    val authSummaryJson = JSONObject().apply {
+        put("authenticated", currentUser != null)
+        put("emailVerified", currentUser?.isEmailVerified == true)
     }
 
     val errorInfoJson = JSONObject().apply {
         put("error", rootError.message ?: rootError.toString())
         put("operationType", operationType.value)
-        put("path", path)
-        put("authInfo", authInfoJson)
+        put("path", redactPathPii(path))
+        put("authSummary", authSummaryJson)
     }
 
     val jsonString = errorInfoJson.toString()

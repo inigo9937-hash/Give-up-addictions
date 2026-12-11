@@ -54,6 +54,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.cloud.CloudRepository
 import com.example.cloud.UiState
 import com.example.cloud.attemptAutoSignIn
+import com.example.cloud.configureAppCheck
 import com.example.cloud.findActivity
 import com.example.cloud.signOutFromGoogle
 import com.example.local.LocalPreferences
@@ -84,6 +85,7 @@ private enum class RebornNavTab { HOME, VAULT, COMMUNITY, HEALTH, PRIVACY }
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         NotificationHelper.ensureChannels(this)
         val activateShieldFromIntent = intent?.getBooleanExtra("activate_shield", false) == true
@@ -238,6 +240,14 @@ private fun RebornShell(
     val backupsState by vm.backupsState.collectAsStateWithLifecycle()
     val selectedPostId by vm.selectedPostId.collectAsStateWithLifecycle()
     val commentsState by vm.selectedPostCommentsState.collectAsStateWithLifecycle()
+    val activeChatChannel by vm.activeChatChannel.collectAsStateWithLifecycle()
+    val chatChannelMetaState by vm.chatChannelMetaState.collectAsStateWithLifecycle()
+    val chatMessagesState by vm.chatMessagesState.collectAsStateWithLifecycle()
+    val botDmsState by vm.botDmsState.collectAsStateWithLifecycle()
+    val chatRateLimit by vm.chatRateLimitState.collectAsStateWithLifecycle()
+    val chatComposerDraft by vm.chatComposerDraft.collectAsStateWithLifecycle()
+    val isSendingChatMessage by vm.isSendingChatMessage.collectAsStateWithLifecycle()
+    val activeCrisisDialog by vm.activeCrisisDialog.collectAsStateWithLifecycle()
 
     val geofences by vm.geofences.collectAsStateWithLifecycle()
     val locationEvents by vm.locationEvents.collectAsStateWithLifecycle()
@@ -440,7 +450,28 @@ private fun RebornShell(
                                         appointmentsState = appointmentsState,
                                         selectedPostId = selectedPostId,
                                         commentsState = commentsState,
+                                        activeChatChannel = activeChatChannel,
+                                        chatChannelMetaState = chatChannelMetaState,
+                                        chatMessagesState = chatMessagesState,
+                                        botDmsState = botDmsState,
+                                        chatRateLimit = chatRateLimit,
+                                        chatComposerDraft = chatComposerDraft,
+                                        isSendingChatMessage = isSendingChatMessage,
+                                        showCrisisDialog = activeCrisisDialog,
                                         onAuthSuccess = onCloudAuthSuccess,
+                                        onEnsureChatSeeded = { vm.ensureActiveChatSeeded() },
+                                        onSelectChatChannel = { vm.selectChatChannel(it) },
+                                        onChatDraftChange = { vm.updateChatDraft(it) },
+                                        onSendChatMessage = { text, replyTo ->
+                                            vm.sendChatMessage(profile.displayName, text, prefs.language, replyTo)
+                                        },
+                                        onSupportChatMessage = { vm.supportChatMessage(it) },
+                                        onFlagChatMessage = { vm.flagChatMessage(it) },
+                                        onVoteChannelPoll = { vm.voteChannelPoll(it) },
+                                        onAcknowledgeBotDm = { dmId, rewrite -> vm.acknowledgeBotDm(dmId, rewrite) },
+                                        onOpenCrisisHelp = { vm.triggerCrisisHelpManual(profile.displayName) },
+                                        onDismissCrisisHelp = { vm.dismissCrisisDialog() },
+                                        onActivateShield = { vm.setShieldMode(true) },
                                         onCreatePost = { cat, t, c -> vm.createPost(profile.displayName, cat, t, c) },
                                         onSupportPost = { vm.supportPost(it) },
                                         onSelectPostComments = { vm.selectPostForComments(it) },

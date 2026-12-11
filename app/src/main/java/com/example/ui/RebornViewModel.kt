@@ -5,10 +5,18 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.cloud.AddictionType
+import com.example.cloud.BotPrivateFeedback
+import com.example.cloud.ChatChannel
+import com.example.cloud.ChatChannelMeta
+import com.example.cloud.ChatMessage
+import com.example.cloud.ChatModeratorAi
+import com.example.cloud.ChatRateLimit
+import com.example.cloud.ClientModerationFilter
 import com.example.cloud.CloudRepository
 import com.example.cloud.CommunityPost
 import com.example.cloud.EncryptedBackup
 import com.example.cloud.LeaderboardEntry
+import com.example.cloud.ModerationClassification
 import com.example.cloud.PostCategory
 import com.example.cloud.PostComment
 import com.example.cloud.TelemedAppointment
@@ -39,6 +47,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
@@ -65,6 +74,8 @@ class RebornViewModel(
     private val cloudRepo: CloudRepository?,
     private val localRepo: LocalVaultRepository,
 ) : ViewModel() {
+
+    private val chatModeratorAi by lazy { ChatModeratorAi() }
 
     private fun <T> Flow<T>.toUiStateFlow(initial: UiState<T> = UiState.Loading): StateFlow<UiState<T>> =
         this.map<T, UiState<T>> { UiState.Success(it) }
@@ -115,6 +126,9 @@ class RebornViewModel(
             }
         }
     }
+
+    val prefs: StateFlow<LocalSecurityPrefs> = localRepo.prefs.prefsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), LocalSecurityPrefs())
 
     val profileState: StateFlow<UiState<UserProfile?>> =
         if (isAuthenticated && cloudRepo != null) {
@@ -179,10 +193,72 @@ class RebornViewModel(
             MutableStateFlow<UiState<List<PostComment>>>(UiState.Success(emptyList())).asStateFlow()
         }
 
-    // Local encrypted flows (never leave device)
-    val prefs: StateFlow<LocalSecurityPrefs> = localRepo.prefs.prefsFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), LocalSecurityPrefs())
+    // Global Chat & Moderator Bot State
+    private val _selectedChatChannel = MutableStateFlow(ChatChannel.GENERAL)
+    val activeChatChannel: StateFlow<ChatChannel> = combine(_selectedChatChannel, prefs) { selected, p ->
+        if (p.teenModeEnabled) ChatChannel.TEEN else if (selected == ChatChannel.TEEN) ChatChannel.GENERAL else selected
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), ChatChannel.GENERAL)
 
+    val chatChannelMetaState: StateFlow<UiState<ChatChannelMeta?>> =
+        if (isAuthenticated && cloudRepo != null) {
+            activeChatChannel.flatMapLatest { ch ->
+                cloudRepo.observeChannelMeta(ch.firestoreId)
+                    .map<ChatChannelMeta?, UiState<ChatChannelMeta?>> { UiState.Success(it) }
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        emit(UiState.Error((firestoreError ?: error).message ?: "Error cargando sala"))
+                    }
+            }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+        } else {
+            MutableStateFlow<UiState<ChatChannelMeta?>>(UiState.Success(null)).asStateFlow()
+        }
+
+    val chatMessagesState: StateFlow<UiState<List<ChatMessage>>> =
+        if (isAuthenticated && cloudRepo != null) {
+            activeChatChannel.flatMapLatest { ch ->
+                cloudRepo.observeChatMessages(ch.firestoreId)
+                    .map<List<ChatMessage>, UiState<List<ChatMessage>>> { UiState.Success(it) }
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        emit(UiState.Error((firestoreError ?: error).message ?: "Error cargando mensajes"))
+                    }
+            }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+        } else {
+            MutableStateFlow<UiState<List<ChatMessage>>>(UiState.Success(emptyList())).asStateFlow()
+        }
+
+    val botDmsState: StateFlow<UiState<List<BotPrivateFeedback>>> =
+        if (isAuthenticated && cloudRepo != null) {
+            cloudRepo.observeBotDms(currentUserId).toUiStateFlow(UiState.Success(emptyList()))
+        } else {
+            MutableStateFlow<UiState<List<BotPrivateFeedback>>>(UiState.Success(emptyList())).asStateFlow()
+        }
+
+    val chatRateLimitState: StateFlow<ChatRateLimit?> =
+        if (isAuthenticated && cloudRepo != null) {
+            cloudRepo.observeRateLimit(currentUserId)
+                .catch { emit(null) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
+        } else {
+            MutableStateFlow<ChatRateLimit?>(null).asStateFlow()
+        }
+
+    private val _isSendingChatMessage = MutableStateFlow(false)
+    val isSendingChatMessage: StateFlow<Boolean> = _isSendingChatMessage.asStateFlow()
+
+    private val _activeCrisisDialog = MutableStateFlow(false)
+    val activeCrisisDialog: StateFlow<Boolean> = _activeCrisisDialog.asStateFlow()
+
+    private val _chatComposerDraft = MutableStateFlow("")
+    val chatComposerDraft: StateFlow<String> = _chatComposerDraft.asStateFlow()
+
+    // Local encrypted flows (never leave device)
     val geofences: StateFlow<List<GeofenceZoneEntity>> = localRepo.observeGeofences(currentUserId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
@@ -256,6 +332,268 @@ class RebornViewModel(
 
     fun selectPostForComments(postId: String?) {
         _selectedPostId.value = postId
+    }
+
+    fun updateChatDraft(text: String) {
+        _chatComposerDraft.value = text.take(500)
+    }
+
+    fun dismissCrisisDialog() {
+        _activeCrisisDialog.value = false
+    }
+
+    fun triggerCrisisHelpManual(alias: String) {
+        _activeCrisisDialog.value = true
+        val repo = cloudRepo
+        if (isAuthenticated && repo != null) {
+            viewModelScope.launch {
+                val ch = activeChatChannel.value
+                repo.recordCrisisEvent(
+                    channelId = ch.firestoreId,
+                    alias = alias,
+                    severity = "high",
+                    botActionTaken = "Acceso manual a líneas 024/112/900101010 y Modo Escudo",
+                )
+            }
+        }
+    }
+
+    fun selectChatChannel(channel: ChatChannel) {
+        val target = if (prefs.value.teenModeEnabled) ChatChannel.TEEN else channel
+        _selectedChatChannel.value = target
+        val repo = cloudRepo ?: return
+        if (!isAuthenticated) return
+        viewModelScope.launch {
+            repo.ensureChannelSeeded(target)
+        }
+    }
+
+    fun ensureActiveChatSeeded() {
+        val repo = cloudRepo ?: return
+        if (!isAuthenticated) return
+        viewModelScope.launch {
+            repo.ensureChannelSeeded(activeChatChannel.value)
+        }
+    }
+
+    fun sendChatMessage(
+        alias: String,
+        rawText: String,
+        language: AppLanguage,
+        replyToAlias: String? = null,
+    ) {
+        val repo = cloudRepo ?: return
+        if (!isAuthenticated) return
+        val channel = activeChatChannel.value
+
+        // Layer 1: Client local pre-filter (zero PII, links, or severe slurs + immediate crisis trigger)
+        val localEval = ClientModerationFilter.evaluateLocal(rawText, language)
+        if (!localEval.allowedToSend) {
+            _statusBanner.value = localEval.blockedReason
+            return
+        }
+
+        val cleanText = rawText.trim().take(500)
+        if (localEval.immediateCrisisDetected) {
+            _activeCrisisDialog.value = true
+        }
+
+        viewModelScope.launch {
+            _isSendingChatMessage.value = true
+            try {
+                // Layer 3: Firebase AI Logic Gemini moderation with split-timeout failover
+                val aiResult = chatModeratorAi.evaluateMessage(
+                    channel = channel,
+                    alias = alias,
+                    message = cleanText,
+                    language = language,
+                    relapseHint = localEval.relapseSensitiveHint,
+                )
+
+                val decision = aiResult.getOrElse { error ->
+                    if (localEval.immediateCrisisDetected) {
+                        repo.recordCrisisEvent(
+                            channelId = channel.firestoreId,
+                            alias = alias,
+                            severity = "critical",
+                            botActionTaken = "Detección inmediata local de crisis (024/112 + Escudo)",
+                        )
+                        repo.postBotMessage(
+                            channel = channel,
+                            content = if (language == AppLanguage.ES)
+                                "No estás solo en esto. Si estás en riesgo o sientes que vas a perder el control ahora mismo, llama gratis al 024 o al 112 y activa el Modo Escudo. (Bot Moderador automático)"
+                            else
+                                "You are not alone. If you are in danger or close to losing control right now, call emergency services (112 / 988) and activate Shield Mode. (Automated Moderator Bot)",
+                            crisisFlag = true,
+                        )
+                        _chatComposerDraft.value = ""
+                        return@launch
+                    }
+                    _statusBanner.value = if (language == AppLanguage.ES)
+                        "Error del bot moderador: ${error.localizedMessage ?: "revisa tu conexión"}"
+                    else
+                        "Moderator bot error: ${error.localizedMessage ?: "check connection"}"
+                    return@launch
+                }
+
+                val isCrisis = decision.crisisFlag || decision.status == ModerationClassification.CRISIS || localEval.immediateCrisisDetected
+                if (isCrisis) {
+                    _activeCrisisDialog.value = true
+                    repo.sendChatMessageWithRateLimit(
+                        channel = channel,
+                        alias = alias,
+                        content = cleanText,
+                        relapseSensitive = true,
+                        crisisFlag = true,
+                        moderationStatus = ModerationClassification.CRISIS,
+                        replyToAlias = replyToAlias,
+                    )
+                    repo.recordCrisisEvent(
+                        channelId = channel.firestoreId,
+                        alias = alias,
+                        severity = "critical",
+                        botActionTaken = "Bot Moderador mostró líneas 024/112/900101010 y sugirió Modo Escudo.",
+                    )
+                    val crisisBotMsg = decision.botPublicReply.ifBlank {
+                        if (language == AppLanguage.ES)
+                            "Gracias por hablarlo aquí, no estás solo. Contacta ahora con el 024 (24h), 112 (urgencias) o 900 101 010 y pulsa Modo Escudo SOS. (Bot Moderador · no es atención médica)"
+                        else
+                            "Thank you for speaking up—you are not alone. Please reach emergency help (112 / 024) and tap Shield SOS now. (Moderator Bot · not medical care)"
+                    }
+                    repo.postBotMessage(channel, crisisBotMsg, crisisFlag = true)
+                    _chatComposerDraft.value = ""
+                    return@launch
+                }
+
+                // Private constructive feedback without public shaming on ADVERTENCIA or SPAM
+                if (decision.status == ModerationClassification.ADVERTENCIA || decision.status == ModerationClassification.SPAM) {
+                    val feedback = decision.privateCoachFeedback.ifBlank {
+                        if (language == AppLanguage.ES)
+                            "En este espacio nos cuidamos entre todos. Prueba a expresar cómo te sientes y qué apoyo concreto necesitas hoy."
+                        else
+                            "We keep this room safe and constructive. Try sharing how you feel and what support would help today."
+                    }
+                    val rewrite = decision.suggestedRewrite.ifBlank {
+                        if (language == AppLanguage.ES)
+                            "Hoy estoy teniendo un momento complicado con el impulso. ¿Alguien me recomienda qué le funcionó?"
+                        else
+                            "Today is tough with cravings. What helped you get through a moment like this?"
+                    }
+                    repo.sendBotPrivateFeedback(
+                        channel = channel,
+                        originalExcerpt = cleanText.take(180),
+                        classification = decision.status,
+                        feedbackMessage = feedback,
+                        suggestedRewrite = rewrite,
+                    )
+                    repo.flagMessageForReview(
+                        channelId = channel.firestoreId,
+                        messageId = "pre_send_${System.currentTimeMillis()}",
+                        authorId = currentUserId,
+                        reason = decision.status.name,
+                        excerpt = cleanText.take(280),
+                    )
+                    _chatComposerDraft.value = rewrite
+                    _statusBanner.value = if (language == AppLanguage.ES)
+                        "Bot Moderador te envió una sugerencia privada (sin aviso público) para mejorar el mensaje."
+                    else
+                        "Moderator Bot sent you a private suggestion (no public warning) to rephrase constructively."
+                    return@launch
+                }
+
+                // OK or AMBIGUO: Publish to Firestore with atomic rate-limit
+                val sendRes = repo.sendChatMessageWithRateLimit(
+                    channel = channel,
+                    alias = alias,
+                    content = cleanText,
+                    relapseSensitive = decision.relapseSensitive || localEval.relapseSensitiveHint,
+                    crisisFlag = false,
+                    moderationStatus = decision.status,
+                    replyToAlias = replyToAlias,
+                )
+                if (sendRes.isFailure) {
+                    _statusBanner.value = sendRes.exceptionOrNull()?.localizedMessage ?: "No se pudo enviar el mensaje"
+                    return@launch
+                }
+                val newMsgId = sendRes.getOrDefault("")
+                _chatComposerDraft.value = ""
+
+                if (decision.status == ModerationClassification.AMBIGUO && newMsgId.isNotEmpty()) {
+                    repo.flagMessageForReview(
+                        channelId = channel.firestoreId,
+                        messageId = newMsgId,
+                        authorId = currentUserId,
+                        reason = "AMBIGUO",
+                        excerpt = cleanText.take(280),
+                    )
+                }
+
+                if (decision.botPublicReply.isNotBlank()) {
+                    repo.postBotMessage(
+                        channel = channel,
+                        content = decision.botPublicReply,
+                        crisisFlag = false,
+                        moderationStatus = "BOT_INFO",
+                    )
+                }
+            } finally {
+                _isSendingChatMessage.value = false
+            }
+        }
+    }
+
+    fun supportChatMessage(messageId: String) {
+        val repo = cloudRepo ?: return
+        if (!isAuthenticated) return
+        viewModelScope.launch {
+            val res = repo.supportChatMessage(activeChatChannel.value.firestoreId, messageId)
+            if (res.isSuccess && res.getOrNull() == false) {
+                _statusBanner.value = "Ya agradeciste este mensaje."
+            }
+        }
+    }
+
+    fun flagChatMessage(msg: ChatMessage) {
+        val repo = cloudRepo ?: return
+        if (!isAuthenticated) return
+        viewModelScope.launch {
+            val res = repo.flagMessageForReview(
+                channelId = msg.channelId,
+                messageId = msg.id,
+                authorId = msg.authorId,
+                reason = "USER_REPORT",
+                excerpt = msg.content.take(280),
+            )
+            _statusBanner.value = if (res.isSuccess) {
+                "Mensaje enviado a cola de revisión de moderadores."
+            } else {
+                res.exceptionOrNull()?.localizedMessage
+            }
+        }
+    }
+
+    fun voteChannelPoll(choice: String) {
+        val repo = cloudRepo ?: return
+        if (!isAuthenticated) return
+        viewModelScope.launch {
+            val res = repo.voteChannelPoll(activeChatChannel.value.firestoreId, choice)
+            _statusBanner.value = when {
+                res.isFailure -> res.exceptionOrNull()?.localizedMessage
+                res.getOrNull() == true -> "Gracias por responder al check-in de la tribu."
+                else -> "Ya votaste en la encuesta de este canal."
+            }
+        }
+    }
+
+    fun acknowledgeBotDm(dmId: String, rewriteToApply: String? = null) {
+        val repo = cloudRepo ?: return
+        if (!isAuthenticated) return
+        if (!rewriteToApply.isNullOrBlank()) {
+            _chatComposerDraft.value = rewriteToApply.take(500)
+        }
+        viewModelScope.launch {
+            repo.acknowledgeBotDm(dmId)
+        }
     }
 
     fun saveOnboarding(
@@ -583,7 +921,12 @@ class RebornViewModel(
     fun supportPost(postId: String) {
         val repo = cloudRepo ?: return
         if (!isAuthenticated) return
-        viewModelScope.launch { repo.supportPost(postId) }
+        viewModelScope.launch {
+            val res = repo.supportPost(postId)
+            if (res.isSuccess && res.getOrNull() == false) {
+                _statusBanner.value = "Ya diste tu apoyo a esta publicación."
+            }
+        }
     }
 
     fun addComment(postId: String, alias: String, content: String) {
@@ -645,7 +988,11 @@ class RebornViewModel(
     fun setTeenMode(enabled: Boolean, guardianPin: String) {
         viewModelScope.launch {
             localRepo.setTeenMode(enabled, guardianPin)
-            _statusBanner.value = if (enabled) "Modo adolescente con supervisión parental activado." else "Modo adolescente desactivado."
+            _statusBanner.value = if (enabled) {
+                "Modo adolescente con supervisión parental y Sala Joven activados."
+            } else {
+                "Modo adolescente desactivado."
+            }
         }
     }
 

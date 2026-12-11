@@ -1,0 +1,185 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Essential synced user progress and habit configuration (no local sensitive journal/GPS/biometric data).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "addictionType": { "type": "string", "enum": ["TABACO", "VAPER", "ALCOHOL", "OTRO"] },
+        "dailyUnits": { "type": "integer" },
+        "dailyCostEur": { "type": "number" },
+        "startDateMillis": { "type": "integer" },
+        "cleanDays": { "type": "integer" },
+        "currentStreak": { "type": "integer" },
+        "bestStreak": { "type": "integer" },
+        "treeStage": { "type": "string", "enum": ["SEMILLA", "BROTE", "ARBOL_JOVEN", "ARBOL_MADURO"] },
+        "unlockedBadges": { "type": "array" },
+        "notificationsEnabled": { "type": "boolean" },
+        "reminderHour": { "type": "integer" },
+        "onboardingCompleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set with FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set with FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "addictionType",
+        "dailyUnits",
+        "dailyCostEur",
+        "startDateMillis",
+        "cleanDays",
+        "currentStreak",
+        "bestStreak",
+        "treeStage",
+        "unlockedBadges",
+        "notificationsEnabled",
+        "reminderHour",
+        "onboardingCompleted",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EncryptedBackup": {
+      "title": "EncryptedBackup",
+      "description": "Client-side AES-256-GCM encrypted backup snapshot of progress.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "encryptedPayload": { "type": "string" },
+        "ivBase64": { "type": "string" },
+        "entryCount": { "type": "integer" },
+        "deviceLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set with FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "encryptedPayload", "ivBase64", "entryCount", "deviceLabel", "createdAt"]
+    },
+    "TelemedAppointment": {
+      "title": "TelemedAppointment",
+      "description": "Telemedicine appointment and session metadata only (no clinical content).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "specialistName": { "type": "string" },
+        "specialty": { "type": "string" },
+        "scheduledAtMillis": { "type": "integer" },
+        "durationMinutes": { "type": "integer" },
+        "channelName": { "type": "string" },
+        "e2eeEnabled": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["scheduled", "completed", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set with FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set with FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId",
+        "specialistName",
+        "specialty",
+        "scheduledAtMillis",
+        "durationMinutes",
+        "channelName",
+        "e2eeEnabled",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Pseudonymous community ranking entry (never stores email or PII).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "alias": { "type": "string" },
+        "addictionType": { "type": "string", "enum": ["TABACO", "VAPER", "ALCOHOL", "OTRO"] },
+        "cleanDays": { "type": "integer" },
+        "currentStreak": { "type": "integer" },
+        "treeStage": { "type": "string", "enum": ["SEMILLA", "BROTE", "ARBOL_JOVEN", "ARBOL_MADURO"] },
+        "badgesCount": { "type": "integer" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set with FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId",
+        "alias",
+        "addictionType",
+        "cleanDays",
+        "currentStreak",
+        "treeStage",
+        "badgesCount",
+        "visibility",
+        "updatedAt"
+      ]
+    },
+    "CommunityPost": {
+      "title": "CommunityPost",
+      "description": "Forum post authored under pseudonym.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string" },
+        "authorAlias": { "type": "string" },
+        "category": { "type": "string", "enum": ["APOYO", "LOGROS", "ESTRATEGIAS"] },
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "supportCount": { "type": "integer" },
+        "commentsCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set with FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set with FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "authorId",
+        "authorAlias",
+        "category",
+        "title",
+        "content",
+        "visibility",
+        "supportCount",
+        "commentsCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PostComment": {
+      "title": "PostComment",
+      "description": "Forum comment on a community post.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string" },
+        "authorId": { "type": "string" },
+        "authorAlias": { "type": "string" },
+        "content": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set with FieldValue.serverTimestamp()" }
+      },
+      "required": ["postId", "authorId", "authorAlias", "content", "visibility", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private owner-only user profile and habit configuration."
+    },
+    "/users/{userId}/backups/{backupId}": {
+      "schema": { "$ref": "#/entities/EncryptedBackup" },
+      "description": "Client-side AES-256 encrypted backups."
+    },
+    "/users/{userId}/appointments/{appointmentId}": {
+      "schema": { "$ref": "#/entities/TelemedAppointment" },
+      "description": "Telemedicine appointment metadata only."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Pseudonymous rankings readable by signed-in users."
+    },
+    "/community_posts/{postId}": {
+      "schema": { "$ref": "#/entities/CommunityPost" },
+      "description": "Public community forum posts."
+    },
+    "/community_posts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/PostComment" },
+      "description": "Comments under a community post."
+    }
+  }
+}

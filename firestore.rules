@@ -21,6 +21,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidChannelId(id) {
+      return id is string && id in ['general', 'tabaco', 'vaper', 'alcohol', 'otro', 'teen'];
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -105,6 +109,11 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidSupportVote(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
     function isValidPostComment(data) {
       return data.postId is string && isValidId(data.postId) &&
              data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
@@ -112,6 +121,91 @@ service cloud.firestore {
              data.content is string && data.content.size() >= 1 && data.content.size() <= 500 &&
              data.visibility == 'public' &&
              data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidChatChannelMeta(data) {
+      return isValidChannelId(data.channelId) &&
+             data.weeklyChallengeEs is string && data.weeklyChallengeEs.size() >= 5 && data.weeklyChallengeEs.size() <= 240 &&
+             data.weeklyChallengeEn is string && data.weeklyChallengeEn.size() >= 5 && data.weeklyChallengeEn.size() <= 240 &&
+             data.welcomeRuleEs is string && data.welcomeRuleEs.size() >= 5 && data.welcomeRuleEs.size() <= 400 &&
+             data.welcomeRuleEn is string && data.welcomeRuleEn.size() >= 5 && data.welcomeRuleEn.size() <= 400 &&
+             data.pollQuestionEs is string && data.pollQuestionEs.size() >= 5 && data.pollQuestionEs.size() <= 200 &&
+             data.pollQuestionEn is string && data.pollQuestionEn.size() >= 5 && data.pollQuestionEn.size() <= 200 &&
+             data.pollHappyCount is int && data.pollHappyCount >= 0 && data.pollHappyCount <= 1000000 &&
+             data.pollNeutralCount is int && data.pollNeutralCount >= 0 && data.pollNeutralCount <= 1000000 &&
+             data.pollLowCount is int && data.pollLowCount >= 0 && data.pollLowCount <= 1000000 &&
+             data.visibility == 'public' &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidChatPollVote(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.choice is string && data.choice in ['happy', 'neutral', 'low'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidChatMessage(data) {
+      return isValidChannelId(data.channelId) &&
+             data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             data.authorAlias is string && data.authorAlias.size() >= 2 && data.authorAlias.size() <= 30 &&
+             data.senderRole is string && data.senderRole in ['user', 'bot'] &&
+             data.botMessage is bool &&
+             data.content is string && data.content.size() >= 1 && data.content.size() <= 500 &&
+             data.relapseSensitive is bool &&
+             data.crisisFlag is bool &&
+             data.moderationStatus is string &&
+             data.moderationStatus in ['OK', 'ADVERTENCIA', 'CRISIS', 'SPAM', 'AMBIGUO', 'BOT_INFO', 'CRISIS_ALERT'] &&
+             (!('moderationNote' in data) || (data.moderationNote is string && data.moderationNote.size() <= 200)) &&
+             (!('replyToAlias' in data) || (data.replyToAlias is string && data.replyToAlias.size() <= 30)) &&
+             data.supportCount is int && data.supportCount >= 0 && data.supportCount <= 100000 &&
+             data.visibility == 'public' &&
+             data.expiresAtMillis is int && data.expiresAtMillis > 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidChatRateLimit(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.dayBucket is string && data.dayBucket.size() >= 8 && data.dayBucket.size() <= 16 &&
+             data.messagesTodayCount is int && data.messagesTodayCount >= 0 && data.messagesTodayCount <= 50 &&
+             data.mutedUntilMillis is int && data.mutedUntilMillis >= 0 &&
+             data.lastSentAt is timestamp && data.lastSentAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidBotPrivateFeedback(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             isValidChannelId(data.channelId) &&
+             data.originalExcerpt is string && data.originalExcerpt.size() >= 1 && data.originalExcerpt.size() <= 200 &&
+             data.classification is string && data.classification in ['ADVERTENCIA', 'SPAM', 'AMBIGUO', 'OK'] &&
+             data.feedbackMessage is string && data.feedbackMessage.size() >= 1 && data.feedbackMessage.size() <= 400 &&
+             data.suggestedRewrite is string && data.suggestedRewrite.size() >= 1 && data.suggestedRewrite.size() <= 400 &&
+             data.acknowledged is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidModerationFlag(data) {
+      return data.reporterId is string && data.reporterId.size() >= 1 && data.reporterId.size() <= 128 &&
+             data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             isValidChannelId(data.channelId) &&
+             isValidId(data.messageId) &&
+             data.reason is string && data.reason in ['ADVERTENCIA', 'SPAM', 'AMBIGUO', 'USER_REPORT'] &&
+             data.excerpt is string && data.excerpt.size() >= 1 && data.excerpt.size() <= 300 &&
+             data.status is string && data.status in ['pending', 'reviewed', 'dismissed'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidCrisisEvent(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             isValidChannelId(data.channelId) &&
+             data.alias is string && data.alias.size() >= 2 && data.alias.size() <= 30 &&
+             data.severity is string && data.severity in ['high', 'critical'] &&
+             data.botActionTaken is string && data.botActionTaken.size() >= 1 && data.botActionTaken.size() <= 300 &&
+             data.helplineShown is bool &&
+             data.shieldSuggested is bool &&
+             data.status is string && data.status in ['open', 'escalated', 'resolved'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
     // 1. User Profile (Owner-only PII isolation)
@@ -193,9 +287,35 @@ service cloud.firestore {
                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
         allow delete: if isOwner(userId) && isValidId(appointmentId);
       }
+
+      // 4. Moderator Bot Private DMs (Owner-only constructive coaching, zero public shaming)
+      match /bot_dms/{dmId} {
+        allow get: if isOwner(userId) && isValidId(dmId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(dmId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().acknowledged == false &&
+                         incoming().keys().hasAll([
+                           'userId', 'channelId', 'originalExcerpt', 'classification',
+                           'feedbackMessage', 'suggestedRewrite', 'acknowledged', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'channelId', 'originalExcerpt', 'classification',
+                           'feedbackMessage', 'suggestedRewrite', 'acknowledged', 'createdAt'
+                         ]) &&
+                         isValidBotPrivateFeedback(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(dmId) &&
+                         isValidBotPrivateFeedback(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['acknowledged']);
+        allow delete: if isOwner(userId) && isValidId(dmId);
+      }
     }
 
-    // 4. Pseudonymous Community Leaderboard
+    // 5. Pseudonymous Community Leaderboard
     match /leaderboard/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && existing().visibility == 'public';
       allow list: if isSignedIn() && existing().visibility == 'public';
@@ -222,7 +342,7 @@ service cloud.firestore {
       allow delete: if isOwner(userId) && isValidId(userId);
     }
 
-    // 5. Community Forum Posts
+    // 6. Community Forum Posts (with deduplicated support increments - #14 fix)
     match /community_posts/{postId} {
       allow get: if isSignedIn() && isValidId(postId) && existing().visibility == 'public';
       allow list: if isSignedIn() && existing().visibility == 'public';
@@ -253,14 +373,16 @@ service cloud.firestore {
             'authorAlias', 'category', 'title', 'content', 'updatedAt'
           ])
         ) ||
-        // Action 2: Community member increments support count
+        // Action 2: Community member increments supportCount once via atomic supports/{uid} doc
         (
           incoming().authorId == existing().authorId &&
           incoming().createdAt == existing().createdAt &&
           incoming().supportCount == existing().supportCount + 1 &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['supportCount', 'updatedAt'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['supportCount', 'updatedAt']) &&
+          !exists(/databases/$(database)/documents/community_posts/$(postId)/supports/$(request.auth.uid)) &&
+          existsAfter(/databases/$(database)/documents/community_posts/$(postId)/supports/$(request.auth.uid))
         ) ||
-        // Action 3: Community member increments comment count when posting a comment
+        // Action 3: Community member increments commentsCount by +1
         (
           incoming().authorId == existing().authorId &&
           incoming().createdAt == existing().createdAt &&
@@ -270,7 +392,23 @@ service cloud.firestore {
       );
       allow delete: if isSignedIn() && isValidId(postId) && existing().authorId == request.auth.uid;
 
-      // 6. Post Comments
+      // Single-vote dedup doc for forum posts
+      match /supports/{userId} {
+        allow get: if isOwner(userId) && isValidId(postId) && isValidId(userId);
+        allow list: if false;
+        allow create: if isOwner(userId) &&
+                         isValidId(postId) &&
+                         isValidId(userId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'createdAt']) &&
+                         isValidSupportVote(incoming()) &&
+                         exists(/databases/$(database)/documents/community_posts/$(postId));
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // 7. Post Comments
       match /comments/{commentId} {
         allow get: if isSignedIn() && isValidId(postId) && isValidId(commentId) && existing().visibility == 'public';
         allow list: if isSignedIn() && isValidId(postId) && existing().visibility == 'public';
@@ -290,6 +428,215 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isSignedIn() && isValidId(postId) && isValidId(commentId) && existing().authorId == request.auth.uid;
       }
+    }
+
+    // 8. Global Community Chat Channels, Weekly Challenges & Check-In Polls
+    match /chats/{channelId} {
+      allow get: if isSignedIn() && isValidChannelId(channelId) && existing().visibility == 'public';
+      allow list: if isSignedIn() && existing().visibility == 'public';
+      allow create: if isSignedIn() &&
+                       isValidChannelId(channelId) &&
+                       incoming().channelId == channelId &&
+                       incoming().pollHappyCount == 0 &&
+                       incoming().pollNeutralCount == 0 &&
+                       incoming().pollLowCount == 0 &&
+                       incoming().keys().hasAll([
+                         'channelId', 'weeklyChallengeEs', 'weeklyChallengeEn',
+                         'welcomeRuleEs', 'welcomeRuleEn', 'pollQuestionEs', 'pollQuestionEn',
+                         'pollHappyCount', 'pollNeutralCount', 'pollLowCount', 'visibility', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'channelId', 'weeklyChallengeEs', 'weeklyChallengeEn',
+                         'welcomeRuleEs', 'welcomeRuleEn', 'pollQuestionEs', 'pollQuestionEn',
+                         'pollHappyCount', 'pollNeutralCount', 'pollLowCount', 'visibility', 'updatedAt'
+                       ]) &&
+                       isValidChatChannelMeta(incoming());
+      allow update: if isSignedIn() &&
+                       isValidChannelId(channelId) &&
+                       isValidChatChannelMeta(incoming()) &&
+                       incoming().channelId == existing().channelId &&
+                       incoming().visibility == existing().visibility &&
+                       !exists(/databases/$(database)/documents/chats/$(channelId)/poll_votes/$(request.auth.uid)) &&
+                       existsAfter(/databases/$(database)/documents/chats/$(channelId)/poll_votes/$(request.auth.uid)) &&
+                       (
+                         (incoming().pollHappyCount == existing().pollHappyCount + 1 &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['pollHappyCount', 'updatedAt'])) ||
+                         (incoming().pollNeutralCount == existing().pollNeutralCount + 1 &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['pollNeutralCount', 'updatedAt'])) ||
+                         (incoming().pollLowCount == existing().pollLowCount + 1 &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['pollLowCount', 'updatedAt']))
+                       );
+      allow delete: if false;
+
+      match /poll_votes/{userId} {
+        allow get: if isOwner(userId) && isValidChannelId(channelId) && isValidId(userId);
+        allow list: if false;
+        allow create: if isOwner(userId) &&
+                         isValidChannelId(channelId) &&
+                         isValidId(userId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'choice', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'choice', 'createdAt']) &&
+                         isValidChatPollVote(incoming()) &&
+                         exists(/databases/$(database)/documents/chats/$(channelId));
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // 9. Global Community Chat Messages (rate-limited + mute-enforced + bot transparency)
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidChannelId(channelId) && isValidId(messageId) && existing().visibility == 'public';
+        allow list: if isSignedIn() && isValidChannelId(channelId) && existing().visibility == 'public';
+        allow create: if isSignedIn() &&
+                         isValidChannelId(channelId) &&
+                         isValidId(messageId) &&
+                         incoming().channelId == channelId &&
+                         incoming().authorId == request.auth.uid &&
+                         incoming().supportCount == 0 &&
+                         incoming().keys().hasAll([
+                           'channelId', 'authorId', 'authorAlias', 'senderRole', 'botMessage',
+                           'content', 'relapseSensitive', 'crisisFlag', 'moderationStatus',
+                           'supportCount', 'visibility', 'expiresAtMillis', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'channelId', 'authorId', 'authorAlias', 'senderRole', 'botMessage',
+                           'content', 'relapseSensitive', 'crisisFlag', 'moderationStatus',
+                           'moderationNote', 'replyToAlias',
+                           'supportCount', 'visibility', 'expiresAtMillis', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidChatMessage(incoming()) &&
+                         (
+                           (
+                             incoming().senderRole == 'bot' &&
+                             incoming().botMessage == true &&
+                             incoming().authorAlias == 'Bot Moderador' &&
+                             incoming().moderationStatus in ['BOT_INFO', 'CRISIS_ALERT']
+                           ) ||
+                           (
+                             incoming().senderRole == 'user' &&
+                             incoming().botMessage == false &&
+                             (
+                               !exists(/databases/$(database)/documents/chat_ratios/$(request.auth.uid)) ||
+                               get(/databases/$(database)/documents/chat_ratios/$(request.auth.uid)).data.mutedUntilMillis <= request.time.toMillis()
+                             ) &&
+                             existsAfter(/databases/$(database)/documents/chat_ratios/$(request.auth.uid)) &&
+                             getAfter(/databases/$(database)/documents/chat_ratios/$(request.auth.uid)).data.messagesTodayCount <= 50
+                           )
+                         );
+        allow update: if isSignedIn() &&
+                         isValidChannelId(channelId) &&
+                         isValidId(messageId) &&
+                         isValidChatMessage(incoming()) &&
+                         incoming().authorId == existing().authorId &&
+                         incoming().channelId == existing().channelId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().supportCount == existing().supportCount + 1 &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['supportCount', 'updatedAt']) &&
+                         !exists(/databases/$(database)/documents/chats/$(channelId)/messages/$(messageId)/supports/$(request.auth.uid)) &&
+                         existsAfter(/databases/$(database)/documents/chats/$(channelId)/messages/$(messageId)/supports/$(request.auth.uid));
+        allow delete: if isSignedIn() && isValidChannelId(channelId) && isValidId(messageId) && existing().authorId == request.auth.uid;
+
+        match /supports/{userId} {
+          allow get: if isOwner(userId) && isValidChannelId(channelId) && isValidId(messageId) && isValidId(userId);
+          allow list: if false;
+          allow create: if isOwner(userId) &&
+                           isValidChannelId(channelId) &&
+                           isValidId(messageId) &&
+                           isValidId(userId) &&
+                           incoming().userId == request.auth.uid &&
+                           incoming().keys().hasAll(['userId', 'createdAt']) &&
+                           incoming().keys().hasOnly(['userId', 'createdAt']) &&
+                           isValidSupportVote(incoming()) &&
+                           exists(/databases/$(database)/documents/chats/$(channelId)/messages/$(messageId));
+          allow update: if false;
+          allow delete: if false;
+        }
+      }
+    }
+
+    // 10. Per-user Chat Rate Limits & Mute Gate
+    match /chat_ratios/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().messagesTodayCount <= 1 &&
+                       incoming().keys().hasAll([
+                         'userId', 'dayBucket', 'messagesTodayCount', 'mutedUntilMillis', 'lastSentAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'dayBucket', 'messagesTodayCount', 'mutedUntilMillis', 'lastSentAt', 'updatedAt'
+                       ]) &&
+                       isValidChatRateLimit(incoming());
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidChatRateLimit(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       (
+                         incoming().mutedUntilMillis >= existing().mutedUntilMillis ||
+                         existing().mutedUntilMillis <= request.time.toMillis()
+                       ) &&
+                       (
+                         (incoming().dayBucket != existing().dayBucket && incoming().messagesTodayCount <= 1) ||
+                         (incoming().dayBucket == existing().dayBucket &&
+                          incoming().messagesTodayCount >= existing().messagesTodayCount &&
+                          incoming().messagesTodayCount <= existing().messagesTodayCount + 1)
+                       ) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'dayBucket', 'messagesTodayCount', 'mutedUntilMillis', 'lastSentAt', 'updatedAt'
+                       ]);
+      allow delete: if isOwner(userId) && isValidId(userId) && existing().mutedUntilMillis <= request.time.toMillis();
+    }
+
+    // 11. Human Moderation Review Queue
+    match /moderation_queue/{flagId} {
+      allow get: if isSignedIn() && isValidId(flagId) &&
+                    (existing().reporterId == request.auth.uid || existing().authorId == request.auth.uid);
+      allow list: if isSignedIn() &&
+                     (existing().reporterId == request.auth.uid || existing().authorId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(flagId) &&
+                       incoming().reporterId == request.auth.uid &&
+                       incoming().status == 'pending' &&
+                       incoming().keys().hasAll([
+                         'reporterId', 'authorId', 'channelId', 'messageId', 'reason', 'excerpt', 'status', 'createdAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'reporterId', 'authorId', 'channelId', 'messageId', 'reason', 'excerpt', 'status', 'createdAt'
+                       ]) &&
+                       isValidModerationFlag(incoming());
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // 12. Crisis Escalation Events (Owner-scoped safety record)
+    match /crisis_events/{eventId} {
+      allow get: if isSignedIn() && isValidId(eventId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isSignedIn() &&
+                       isValidId(eventId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'open' &&
+                       incoming().keys().hasAll([
+                         'userId', 'channelId', 'alias', 'severity', 'botActionTaken',
+                         'helplineShown', 'shieldSuggested', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'channelId', 'alias', 'severity', 'botActionTaken',
+                         'helplineShown', 'shieldSuggested', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidCrisisEvent(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(eventId) &&
+                       isValidCrisisEvent(incoming()) &&
+                       existing().userId == request.auth.uid &&
+                       existing().status != 'resolved' &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().status in ['escalated', 'resolved'] &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if false;
     }
   }
 }

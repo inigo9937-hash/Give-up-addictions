@@ -141,6 +141,16 @@
         "updatedAt"
       ]
     },
+    "SupportVote": {
+      "title": "SupportVote",
+      "description": "Deduplicated support reaction record keyed by voter userId to prevent arbitrary count manipulation.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set with FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "createdAt"]
+    },
     "PostComment": {
       "title": "PostComment",
       "description": "Forum comment on a community post.",
@@ -154,6 +164,176 @@
         "createdAt": { "type": "string", "format": "date-time", "description": "Set with FieldValue.serverTimestamp()" }
       },
       "required": ["postId", "authorId", "authorAlias", "content", "visibility", "createdAt"]
+    },
+    "ChatChannelMeta": {
+      "title": "ChatChannelMeta",
+      "description": "Metadata, pinned weekly challenge, and anonymous weekly check-in poll tallies for a community chat channel.",
+      "type": "object",
+      "properties": {
+        "channelId": { "type": "string", "enum": ["general", "tabaco", "vaper", "alcohol", "otro", "teen"] },
+        "weeklyChallengeEs": { "type": "string" },
+        "weeklyChallengeEn": { "type": "string" },
+        "welcomeRuleEs": { "type": "string" },
+        "welcomeRuleEn": { "type": "string" },
+        "pollQuestionEs": { "type": "string" },
+        "pollQuestionEn": { "type": "string" },
+        "pollHappyCount": { "type": "integer" },
+        "pollNeutralCount": { "type": "integer" },
+        "pollLowCount": { "type": "integer" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set with FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "channelId",
+        "weeklyChallengeEs",
+        "weeklyChallengeEn",
+        "welcomeRuleEs",
+        "welcomeRuleEn",
+        "pollQuestionEs",
+        "pollQuestionEn",
+        "pollHappyCount",
+        "pollNeutralCount",
+        "pollLowCount",
+        "visibility",
+        "updatedAt"
+      ]
+    },
+    "ChatPollVote": {
+      "title": "ChatPollVote",
+      "description": "Single vote record per user for the weekly channel check-in poll.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "choice": { "type": "string", "enum": ["happy", "neutral", "low"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set with FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "choice", "createdAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Real-time pseudonymous community chat message or clearly labeled Moderator Bot message with 30-day retention.",
+      "type": "object",
+      "properties": {
+        "channelId": { "type": "string", "enum": ["general", "tabaco", "vaper", "alcohol", "otro", "teen"] },
+        "authorId": { "type": "string" },
+        "authorAlias": { "type": "string" },
+        "senderRole": { "type": "string", "enum": ["user", "bot"] },
+        "botMessage": { "type": "boolean" },
+        "content": { "type": "string" },
+        "relapseSensitive": { "type": "boolean" },
+        "crisisFlag": { "type": "boolean" },
+        "moderationStatus": {
+          "type": "string",
+          "enum": ["OK", "ADVERTENCIA", "CRISIS", "SPAM", "AMBIGUO", "BOT_INFO", "CRISIS_ALERT"]
+        },
+        "moderationNote": { "type": "string" },
+        "replyToAlias": { "type": "string" },
+        "supportCount": { "type": "integer" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "expiresAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set with FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set with FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "channelId",
+        "authorId",
+        "authorAlias",
+        "senderRole",
+        "botMessage",
+        "content",
+        "relapseSensitive",
+        "crisisFlag",
+        "moderationStatus",
+        "supportCount",
+        "visibility",
+        "expiresAtMillis",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatRateLimit": {
+      "title": "ChatRateLimit",
+      "description": "Per-user rate limit and temporary mute status enforced atomically during chat sends.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dayBucket": { "type": "string" },
+        "messagesTodayCount": { "type": "integer" },
+        "mutedUntilMillis": { "type": "integer" },
+        "lastSentAt": { "type": "string", "format": "date-time", "description": "Set with FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set with FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "dayBucket", "messagesTodayCount", "mutedUntilMillis", "lastSentAt", "updatedAt"]
+    },
+    "BotPrivateFeedback": {
+      "title": "BotPrivateFeedback",
+      "description": "Private Moderator Bot DM suggesting constructive rewrites without public shaming.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "channelId": { "type": "string", "enum": ["general", "tabaco", "vaper", "alcohol", "otro", "teen"] },
+        "originalExcerpt": { "type": "string" },
+        "classification": { "type": "string", "enum": ["ADVERTENCIA", "SPAM", "AMBIGUO", "OK"] },
+        "feedbackMessage": { "type": "string" },
+        "suggestedRewrite": { "type": "string" },
+        "acknowledged": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set with FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId",
+        "channelId",
+        "originalExcerpt",
+        "classification",
+        "feedbackMessage",
+        "suggestedRewrite",
+        "acknowledged",
+        "createdAt"
+      ]
+    },
+    "ModerationFlag": {
+      "title": "ModerationFlag",
+      "description": "Escalated message flag for human moderation review.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string" },
+        "authorId": { "type": "string" },
+        "channelId": { "type": "string", "enum": ["general", "tabaco", "vaper", "alcohol", "otro", "teen"] },
+        "messageId": { "type": "string" },
+        "reason": { "type": "string", "enum": ["ADVERTENCIA", "SPAM", "AMBIGUO", "USER_REPORT"] },
+        "excerpt": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "reviewed", "dismissed"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set with FieldValue.serverTimestamp()" }
+      },
+      "required": ["reporterId", "authorId", "channelId", "messageId", "reason", "excerpt", "status", "createdAt"]
+    },
+    "CrisisEvent": {
+      "title": "CrisisEvent",
+      "description": "High-priority crisis escalation record connecting user to real helplines and Shield Mode.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "channelId": { "type": "string", "enum": ["general", "tabaco", "vaper", "alcohol", "otro", "teen"] },
+        "alias": { "type": "string" },
+        "severity": { "type": "string", "enum": ["high", "critical"] },
+        "botActionTaken": { "type": "string" },
+        "helplineShown": { "type": "boolean" },
+        "shieldSuggested": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["open", "escalated", "resolved"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set with FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set with FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId",
+        "channelId",
+        "alias",
+        "severity",
+        "botActionTaken",
+        "helplineShown",
+        "shieldSuggested",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -169,6 +349,10 @@
       "schema": { "$ref": "#/entities/TelemedAppointment" },
       "description": "Telemedicine appointment metadata only."
     },
+    "/users/{userId}/bot_dms/{dmId}": {
+      "schema": { "$ref": "#/entities/BotPrivateFeedback" },
+      "description": "Private constructive coaching DMs from the Moderator Bot."
+    },
     "/leaderboard/{userId}": {
       "schema": { "$ref": "#/entities/LeaderboardEntry" },
       "description": "Pseudonymous rankings readable by signed-in users."
@@ -177,9 +361,41 @@
       "schema": { "$ref": "#/entities/CommunityPost" },
       "description": "Public community forum posts."
     },
+    "/community_posts/{postId}/supports/{userId}": {
+      "schema": { "$ref": "#/entities/SupportVote" },
+      "description": "Single-vote support deduplication records per post."
+    },
     "/community_posts/{postId}/comments/{commentId}": {
       "schema": { "$ref": "#/entities/PostComment" },
       "description": "Comments under a community post."
+    },
+    "/chats/{channelId}": {
+      "schema": { "$ref": "#/entities/ChatChannelMeta" },
+      "description": "Public chat channel configuration, weekly challenge, and check-in poll."
+    },
+    "/chats/{channelId}/poll_votes/{userId}": {
+      "schema": { "$ref": "#/entities/ChatPollVote" },
+      "description": "Single-vote record per user for weekly channel check-in polls."
+    },
+    "/chats/{channelId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Real-time community chat messages and Moderator Bot responses."
+    },
+    "/chats/{channelId}/messages/{messageId}/supports/{userId}": {
+      "schema": { "$ref": "#/entities/SupportVote" },
+      "description": "Single-vote 'Esto me ayudó' reaction records per chat message."
+    },
+    "/chat_ratios/{userId}": {
+      "schema": { "$ref": "#/entities/ChatRateLimit" },
+      "description": "Per-user chat rate limits and temporary mute timestamps."
+    },
+    "/moderation_queue/{flagId}": {
+      "schema": { "$ref": "#/entities/ModerationFlag" },
+      "description": "Flagged messages awaiting human moderation review."
+    },
+    "/crisis_events/{eventId}": {
+      "schema": { "$ref": "#/entities/CrisisEvent" },
+      "description": "Private crisis escalation logs for safety review."
     }
   }
 }

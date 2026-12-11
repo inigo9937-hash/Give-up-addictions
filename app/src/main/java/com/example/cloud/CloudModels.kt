@@ -48,6 +48,76 @@ enum class PostCategory(val labelEs: String, val labelEn: String) {
     }
 }
 
+enum class ChatChannel(
+    val firestoreId: String,
+    val labelEs: String,
+    val labelEn: String,
+    val weeklyChallengeEs: String,
+    val weeklyChallengeEn: String,
+    val welcomeRuleEs: String,
+    val welcomeRuleEn: String,
+) {
+    GENERAL(
+        firestoreId = "general",
+        labelEs = "General 24/7",
+        labelEn = "General 24/7",
+        weeklyChallengeEs = "Reto semanal: cuenta un pequeño éxito o momento difícil que superaste esta semana.",
+        weeklyChallengeEn = "Weekly challenge: share one small win or tough craving you overcame this week.",
+        welcomeRuleEs = "Bot Moderador activo · Sin PII (emails/teléfonos) · No sustituye consejo médico ni urgencias (112/024).",
+        welcomeRuleEn = "Moderator Bot active · Zero PII (emails/phones) · Not medical or emergency care.",
+    ),
+    TABACO(
+        firestoreId = "tabaco",
+        labelEs = "Sin Tabaco",
+        labelEn = "Smoke-Free",
+        weeklyChallengeEs = "Reto Tabaco: describe qué hiciste en lugar de fumar tu cigarrillo más difícil del día.",
+        weeklyChallengeEn = "Tobacco Challenge: share what replaced your hardest cigarette trigger today.",
+        welcomeRuleEs = "Sala de apoyo entre pares para dejar de fumar. Respeto mutuo y cero glorificación del tabaco.",
+        welcomeRuleEn = "Peer smoke-free room. Mutual respect and zero smoking glorification.",
+    ),
+    VAPER(
+        firestoreId = "vaper",
+        labelEs = "Sin Váper",
+        labelEn = "Vape-Free",
+        weeklyChallengeEs = "Reto Váper: comparte cuántos días llevas sin caladas y qué te ayuda a desconectar el hábito mano-boca.",
+        weeklyChallengeEn = "Vape Challenge: share your vape-free streak and how you break the hand-to-mouth loop.",
+        welcomeRuleEs = "Sala libre de nicotina inhalada y pods. Bot Moderador presente para sugerir técnicas 4-7-8.",
+        welcomeRuleEn = "Nicotine vape-free support room. Moderator Bot ready with 4-7-8 coping prompts.",
+    ),
+    ALCOHOL(
+        firestoreId = "alcohol",
+        labelEs = "Sin Alcohol",
+        labelEn = "Alcohol-Free",
+        weeklyChallengeEs = "Reto Alcohol: cuéntanos tu plan seguro para el próximo evento social o fin de semana.",
+        weeklyChallengeEn = "Alcohol Challenge: share your safe plan for the next social gathering or weekend.",
+        welcomeRuleEs = "Espacio seguro y anónimo. Si sientes urgencia intensa de beber, activa el Modo Escudo.",
+        welcomeRuleEn = "Safe anonymous space. If an intense urge hits, activate Shield Mode anytime.",
+    ),
+    OTRO(
+        firestoreId = "otro",
+        labelEs = "Otros Hábitos",
+        labelEn = "Other Habits",
+        weeklyChallengeEs = "Reto semanal: nombra un disparador emocional que identificaste hoy y cómo lo transitaste.",
+        weeklyChallengeEn = "Weekly challenge: name one emotional trigger you noticed today and how you navigated it.",
+        welcomeRuleEs = "Comunidad de recuperación diversa. Mantén tus mensajes breves, honestos y constructivos.",
+        welcomeRuleEn = "Diverse recovery room. Keep messages honest, supportive, and respectful.",
+    ),
+    TEEN(
+        firestoreId = "teen",
+        labelEs = "Sala Joven",
+        labelEn = "Teen Room",
+        weeklyChallengeEs = "Reto Joven: comparte un plan sano con amigos o deporte que te ayude a decir no.",
+        weeklyChallengeEn = "Teen Challenge: share a healthy activity with friends that helps you say no.",
+        welcomeRuleEs = "Sala Joven separada (Modo Adolescente). Protección de menores activa · No compartas colegio, edad ni teléfono.",
+        welcomeRuleEn = "Separated Teen Room (Teen Mode). Youth protection active · Never share school, age, or phone.",
+    );
+
+    companion object {
+        fun fromFirestoreId(id: String): ChatChannel =
+            entries.firstOrNull { it.firestoreId == id } ?: GENERAL
+    }
+}
+
 @Keep
 @IgnoreExtraProperties
 data class UserProfile(
@@ -140,6 +210,88 @@ data class PostComment(
     val content: String = "",
     val visibility: String = "public",
     @ServerTimestamp val createdAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class ChatChannelMeta(
+    @DocumentId val id: String = "",
+    val channelId: String = "general",
+    val weeklyChallengeEs: String = ChatChannel.GENERAL.weeklyChallengeEs,
+    val weeklyChallengeEn: String = ChatChannel.GENERAL.weeklyChallengeEn,
+    val welcomeRuleEs: String = ChatChannel.GENERAL.welcomeRuleEs,
+    val welcomeRuleEn: String = ChatChannel.GENERAL.welcomeRuleEn,
+    val pollQuestionEs: String = "¿Hoy te sentiste acompañado en la tribu?",
+    val pollQuestionEn: String = "Did you feel supported by the tribe today?",
+    val pollHappyCount: Long = 0L,
+    val pollNeutralCount: Long = 0L,
+    val pollLowCount: Long = 0L,
+    val visibility: String = "public",
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class ChatMessage(
+    @DocumentId val id: String = "",
+    val channelId: String = "general",
+    val authorId: String = "",
+    val authorAlias: String = "",
+    val senderRole: String = "user",
+    val botMessage: Boolean = false,
+    val content: String = "",
+    val relapseSensitive: Boolean = false,
+    val crisisFlag: Boolean = false,
+    val moderationStatus: String = "OK",
+    val moderationNote: String? = null,
+    val replyToAlias: String? = null,
+    val supportCount: Long = 0L,
+    val visibility: String = "public",
+    val expiresAtMillis: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class ChatRateLimit(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val dayBucket: String = "",
+    val messagesTodayCount: Long = 0L,
+    val mutedUntilMillis: Long = 0L,
+    @ServerTimestamp val lastSentAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class BotPrivateFeedback(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val channelId: String = "general",
+    val originalExcerpt: String = "",
+    val classification: String = "ADVERTENCIA",
+    val feedbackMessage: String = "",
+    val suggestedRewrite: String = "",
+    val acknowledged: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CrisisEvent(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val channelId: String = "general",
+    val alias: String = "",
+    val severity: String = "high",
+    val botActionTaken: String = "",
+    val helplineShown: Boolean = true,
+    val shieldSuggested: Boolean = true,
+    val status: String = "open",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
 )
 
 sealed interface UiState<out T> {

@@ -81,6 +81,11 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.cloud.AddictionType
+import com.example.cloud.BotPrivateFeedback
+import com.example.cloud.ChatChannel
+import com.example.cloud.ChatChannelMeta
+import com.example.cloud.ChatMessage
+import com.example.cloud.ChatRateLimit
 import com.example.cloud.CommunityPost
 import com.example.cloud.LeaderboardEntry
 import com.example.cloud.PostCategory
@@ -100,7 +105,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private enum class CommunityTab { FORUM, RANKINGS, TELEMED }
+private enum class CommunityTab { CHAT, FORUM, RANKINGS, TELEMED }
 
 @Composable
 fun CommunityAndTelemedScreen(
@@ -115,7 +120,26 @@ fun CommunityAndTelemedScreen(
     appointmentsState: UiState<List<TelemedAppointment>>,
     selectedPostId: String?,
     commentsState: UiState<List<PostComment>>,
+    activeChatChannel: ChatChannel,
+    chatChannelMetaState: UiState<ChatChannelMeta?>,
+    chatMessagesState: UiState<List<ChatMessage>>,
+    botDmsState: UiState<List<BotPrivateFeedback>>,
+    chatRateLimit: ChatRateLimit?,
+    chatComposerDraft: String,
+    isSendingChatMessage: Boolean,
+    showCrisisDialog: Boolean,
     onAuthSuccess: () -> Unit,
+    onEnsureChatSeeded: () -> Unit,
+    onSelectChatChannel: (ChatChannel) -> Unit,
+    onChatDraftChange: (String) -> Unit,
+    onSendChatMessage: (text: String, replyToAlias: String?) -> Unit,
+    onSupportChatMessage: (String) -> Unit,
+    onFlagChatMessage: (ChatMessage) -> Unit,
+    onVoteChannelPoll: (String) -> Unit,
+    onAcknowledgeBotDm: (dmId: String, rewrite: String?) -> Unit,
+    onOpenCrisisHelp: () -> Unit,
+    onDismissCrisisHelp: () -> Unit,
+    onActivateShield: () -> Unit,
     onCreatePost: (PostCategory, String, String) -> Unit,
     onSupportPost: (String) -> Unit,
     onSelectPostComments: (String?) -> Unit,
@@ -124,7 +148,7 @@ fun CommunityAndTelemedScreen(
     onStartTelemedCall: (TelemedAppointment) -> Unit,
     onCancelAppointment: (String) -> Unit,
 ) {
-    var activeTab by remember { mutableStateOf(CommunityTab.FORUM) }
+    var activeTab by remember { mutableStateOf(CommunityTab.CHAT) }
     var forumUnlockedForTeen by remember { mutableStateOf(false) }
     var showCreatePost by remember { mutableStateOf(false) }
     var showScheduleDialog by remember { mutableStateOf(false) }
@@ -158,9 +182,9 @@ fun CommunityAndTelemedScreen(
                         language = language,
                         title = if (language == AppLanguage.ES) "Conecta tu cuenta para entrar a la Tribu" else "Connect your account to join the Tribe",
                         description = if (language == AppLanguage.ES)
-                            "Estás usando Reborn en modo local privado. Si deseas participar en foros por seudónimo, ver rankings o agendar telemedicina, conecta tu cuenta de Google cuando quieras. Tu progreso local se conservará."
+                            "Estás usando Reborn en modo local privado. Si deseas entrar al chat global 24/7 con bot moderador, foros o telemedicina, conecta tu cuenta de Google cuando quieras. Tu progreso local se conservará."
                         else
-                            "You are using Reborn in private local mode. Connect Google anytime to join pseudonym forums, view rankings, or book telemedicine. Your local progress will be migrated automatically.",
+                            "You are using Reborn in private local mode. Connect Google anytime to join 24/7 moderated community chat, forums, or telemedicine. Your local progress will be migrated automatically.",
                         onAuthSuccess = onAuthSuccess,
                     )
                 }
@@ -168,15 +192,17 @@ fun CommunityAndTelemedScreen(
                 item {
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                         val tabs = listOf(
+                            CommunityTab.CHAT to (if (language == AppLanguage.ES) "Chat 24/7" else "Chat 24/7"),
                             CommunityTab.FORUM to (if (language == AppLanguage.ES) "Foro" else "Forum"),
                             CommunityTab.RANKINGS to "Rankings",
-                            CommunityTab.TELEMED to (if (language == AppLanguage.ES) "Telemedicina" else "Telemed"),
+                            CommunityTab.TELEMED to (if (language == AppLanguage.ES) "Telemed" else "Telemed"),
                         )
                         tabs.forEachIndexed { idx, (tab, title) ->
                             SegmentedButton(
                                 selected = activeTab == tab,
                                 onClick = { activeTab = tab },
                                 shape = SegmentedButtonDefaults.itemShape(idx, tabs.size),
+                                modifier = Modifier.testTag("community_tab_${tab.name.lowercase()}"),
                             ) {
                                 Text(title, maxLines = 1)
                             }
@@ -185,6 +211,31 @@ fun CommunityAndTelemedScreen(
                 }
 
                 when (activeTab) {
+                CommunityTab.CHAT -> {
+                    item {
+                        CommunityChatContent(
+                            language = language,
+                            alias = alias,
+                            teenModeEnabled = teenModeEnabled,
+                            activeChannel = activeChatChannel,
+                            channelMetaState = chatChannelMetaState,
+                            messagesState = chatMessagesState,
+                            botDmsState = botDmsState,
+                            rateLimit = chatRateLimit,
+                            composerDraft = chatComposerDraft,
+                            isSending = isSendingChatMessage,
+                            onEnsureSeeded = onEnsureChatSeeded,
+                            onSelectChannel = onSelectChatChannel,
+                            onDraftChange = onChatDraftChange,
+                            onSendMessage = onSendChatMessage,
+                            onSupportMessage = onSupportChatMessage,
+                            onFlagMessage = onFlagChatMessage,
+                            onVotePoll = onVoteChannelPoll,
+                            onAcknowledgeBotDm = onAcknowledgeBotDm,
+                            onOpenCrisisHelp = onOpenCrisisHelp,
+                        )
+                    }
+                }
                 CommunityTab.FORUM -> {
                     if (teenModeEnabled && !forumUnlockedForTeen) {
                         item {
@@ -528,6 +579,13 @@ fun CommunityAndTelemedScreen(
             dismissButton = { TextButton(onClick = { showScheduleDialog = false }) { Text("Cancelar") } },
         )
     }
+    if (showCrisisDialog) {
+        CrisisProtocolDialog(
+            language = language,
+            onActivateShield = onActivateShield,
+            onDismiss = onDismissCrisisHelp,
+        )
+    }
 }
 
 @Composable
@@ -538,6 +596,7 @@ private fun TeenForumLockCard(
 ) {
     var pin by remember { mutableStateOf("") }
     var err by remember { mutableStateOf(false) }
+    val missingPin = guardianPinHash.isEmpty()
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         modifier = Modifier.fillMaxWidth(),
@@ -551,28 +610,36 @@ private fun TeenForumLockCard(
                 )
             }
             Text(
-                if (language == AppLanguage.ES)
-                    "El foro público está restringido en Modo Adolescente. Ingresa el PIN parental para desbloquearlo."
-                else
-                    "Public forum is restricted in Teen Mode. Enter guardian PIN to unlock.",
+                text = when {
+                    missingPin && language == AppLanguage.ES ->
+                        "Configura un PIN parental en Privacidad para autorizar acceso al foro público. Mientras tanto, la Sala Joven del Chat 24/7 permanece disponible."
+                    missingPin ->
+                        "Set a guardian PIN in Privacy settings to authorize public forum access. Teen Room in 24/7 Chat remains available."
+                    language == AppLanguage.ES ->
+                        "El foro público está restringido en Modo Adolescente. Ingresa el PIN parental para desbloquearlo."
+                    else ->
+                        "Public forum is restricted in Teen Mode. Enter guardian PIN to unlock."
+                },
                 style = MaterialTheme.typography.bodyMedium,
             )
-            OutlinedTextField(
-                value = pin,
-                onValueChange = { err = false; pin = it.filter { c -> c.isDigit() }.take(6) },
-                label = { Text("PIN parental") },
-                visualTransformation = PasswordVisualTransformation(),
-                isError = err,
-                singleLine = true,
-            )
-            Button(onClick = {
-                if (guardianPinHash.isEmpty() || CryptoVault.hashPin(pin) == guardianPinHash) {
-                    onUnlocked()
-                } else {
-                    err = true
+            if (!missingPin) {
+                OutlinedTextField(
+                    value = pin,
+                    onValueChange = { err = false; pin = it.filter { c -> c.isDigit() }.take(6) },
+                    label = { Text("PIN parental") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    isError = err,
+                    singleLine = true,
+                )
+                Button(onClick = {
+                    if (guardianPinHash.isNotEmpty() && CryptoVault.hashPin(pin) == guardianPinHash) {
+                        onUnlocked()
+                    } else {
+                        err = true
+                    }
+                }) {
+                    Text(if (language == AppLanguage.ES) "Autorizar acceso" else "Authorize access")
                 }
-            }) {
-                Text(if (language == AppLanguage.ES) "Autorizar acceso" else "Authorize access")
             }
         }
     }
