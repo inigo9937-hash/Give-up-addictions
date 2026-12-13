@@ -8,6 +8,8 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -119,6 +121,21 @@ interface WellnessLocalDao {
 
     @Query("UPDATE craving_logs SET userId = :toUserId WHERE userId = :fromUserId")
     suspend fun migrateCravings(fromUserId: String, toUserId: String)
+
+    @Query("SELECT * FROM consumption_logs WHERE userId = :userId ORDER BY recordedAtMillis DESC LIMIT 200")
+    fun observeConsumptions(userId: String): Flow<List<ConsumptionLogEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertConsumption(log: ConsumptionLogEntity)
+
+    @Query("DELETE FROM consumption_logs WHERE id = :id AND userId = :userId")
+    suspend fun deleteConsumption(id: Long, userId: String)
+
+    @Query("DELETE FROM consumption_logs WHERE userId = :userId")
+    suspend fun deleteAllConsumptions(userId: String)
+
+    @Query("UPDATE consumption_logs SET userId = :toUserId WHERE userId = :fromUserId")
+    suspend fun migrateConsumptions(fromUserId: String, toUserId: String)
 }
 
 @Database(
@@ -130,8 +147,9 @@ interface WellnessLocalDao {
         PersonalPhotoEntity::class,
         BiometricSnapshotEntity::class,
         CravingLogEntity::class,
+        ConsumptionLogEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class LocalDatabase : RoomDatabase() {
@@ -148,6 +166,7 @@ abstract class LocalDatabase : RoomDatabase() {
         vaultDao().migratePhotos(fromUserId, toUserId)
         wellnessLocalDao().migrateBiometrics(fromUserId, toUserId)
         wellnessLocalDao().migrateCravings(fromUserId, toUserId)
+        wellnessLocalDao().migrateConsumptions(fromUserId, toUserId)
     }
 
     suspend fun wipeAllUserData(userId: String) {
@@ -158,11 +177,30 @@ abstract class LocalDatabase : RoomDatabase() {
         vaultDao().deleteAllPhotos(userId)
         wellnessLocalDao().deleteAllBiometrics(userId)
         wellnessLocalDao().deleteAllCravings(userId)
+        wellnessLocalDao().deleteAllConsumptions(userId)
     }
 
     companion object {
         @Volatile
         private var INSTANCE: LocalDatabase? = null
+
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `consumption_logs` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `userId` TEXT NOT NULL,
+                        `addictionType` TEXT NOT NULL,
+                        `unitsConsumed` INTEGER NOT NULL,
+                        `triggerNote` TEXT NOT NULL,
+                        `reductionMode` INTEGER NOT NULL,
+                        `recordedAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
 
         fun getInstance(context: Context): LocalDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -170,7 +208,9 @@ abstract class LocalDatabase : RoomDatabase() {
                     context.applicationContext,
                     LocalDatabase::class.java,
                     "reborn_encrypted_local.db"
-                ).build().also { INSTANCE = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build().also { INSTANCE = it }
             }
         }
     }

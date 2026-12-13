@@ -373,11 +373,16 @@ fun OnboardingScreen(
             }
         }
 
+        val unitLabel = if (language == AppLanguage.ES) {
+            "${selectedType.unitNameEs.replaceFirstChar { it.uppercase() }}/día (antes)"
+        } else {
+            "${selectedType.unitNameEn.replaceFirstChar { it.uppercase() }}/day (before)"
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
             OutlinedTextField(
                 value = unitsText,
                 onValueChange = { unitsText = it.filter { c -> c.isDigit() }.take(3) },
-                label = { Text(if (language == AppLanguage.ES) "Unidades/día" else "Units/day") },
+                label = { Text(unitLabel) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
                 modifier = Modifier.weight(1f),
@@ -385,12 +390,20 @@ fun OnboardingScreen(
             OutlinedTextField(
                 value = costText,
                 onValueChange = { costText = it.take(6) },
-                label = { Text(if (language == AppLanguage.ES) "Coste diario (€)" else "Daily cost (€)") },
+                label = { Text(if (language == AppLanguage.ES) "Gasto diario (€)" else "Daily cost (€)") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 modifier = Modifier.weight(1f),
             )
         }
+        Text(
+            text = if (language == AppLanguage.ES)
+                "Tu línea base calcula cuánto evitas y ahorras cada día. Luego podrás registrar consumos diarios o ajustarla en Inicio."
+            else
+                "Your baseline calculates avoided units & savings. You can log daily consumption or edit it anytime on Home.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
             OutlinedTextField(
@@ -463,6 +476,15 @@ fun OnboardingScreen(
                 color = MaterialTheme.colorScheme.error,
             )
         }
+
+        Text(
+            text = if (language == AppLanguage.ES)
+                "Aviso: Reborn ofrece apoyo educativo y comunitario. No realiza diagnósticos ni sustituye atención médica o psicológica profesional."
+            else
+                "Notice: Reborn provides educational & peer support. It is not medical diagnosis or clinical care.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
 
         Button(
             onClick = {

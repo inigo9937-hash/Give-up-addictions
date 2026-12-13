@@ -92,6 +92,9 @@ class LocalVaultRepository(private val appContext: Context) {
     fun observeCravings(userId: String): Flow<List<CravingLogEntity>> =
         db.wellnessLocalDao().observeCravings(userId)
 
+    fun observeConsumptions(userId: String): Flow<List<ConsumptionLogEntity>> =
+        db.wellnessLocalDao().observeConsumptions(userId)
+
     suspend fun addGeofence(userId: String, label: String, lat: Double, lon: Double, radius: Float): Boolean {
         val zone = GeofenceZoneEntity(
             userId = userId,
@@ -221,6 +224,28 @@ class LocalVaultRepository(private val appContext: Context) {
         )
     }
 
+    suspend fun logConsumption(
+        userId: String,
+        addictionType: String,
+        unitsConsumed: Int,
+        triggerNote: String,
+        reductionMode: Boolean,
+    ) {
+        db.wellnessLocalDao().insertConsumption(
+            ConsumptionLogEntity(
+                userId = userId,
+                addictionType = addictionType,
+                unitsConsumed = unitsConsumed.coerceIn(1, 500),
+                triggerNote = triggerNote.trim(),
+                reductionMode = reductionMode,
+            )
+        )
+    }
+
+    suspend fun deleteConsumption(userId: String, id: Long) {
+        db.wellnessLocalDao().deleteConsumption(id, userId)
+    }
+
     fun scanCalendarRisks(keywordsCsv: String): List<CalendarRiskEvent> =
         CalendarRiskScanner.scanUpcomingRisks(appContext, keywordsCsv)
 
@@ -237,23 +262,47 @@ class LocalVaultRepository(private val appContext: Context) {
 
     fun buildEncryptedBackupBlob(
         userId: String,
+        passphrase: String,
+        addictionType: String,
+        dailyUnits: Int,
+        dailyCostEur: Double,
         cleanDays: Int,
+        bestStreak: Int,
+        goalTitle: String,
+        goalTargetEur: Double,
         journalCount: Int,
         lettersCount: Int,
         cravingsCount: Int,
         zonesCount: Int,
     ): Pair<String, String> {
         val json = JSONObject().apply {
+            put("addictionType", addictionType)
+            put("dailyUnits", dailyUnits)
+            put("dailyCostEur", dailyCostEur)
             put("cleanDays", cleanDays)
+            put("bestStreak", bestStreak)
+            put("goalTitle", goalTitle)
+            put("goalTargetEur", goalTargetEur)
             put("journalCount", journalCount)
             put("lettersCount", lettersCount)
             put("cravingsCount", cravingsCount)
             put("zonesCount", zonesCount)
             put("timestamp", System.currentTimeMillis())
         }.toString()
-        return CryptoVault.encryptForCloudBackup(json, userId)
+        return CryptoVault.encryptForCloudBackup(json, userId, passphrase)
     }
 
+    fun decryptBackupPayload(
+        encryptedPayload: String,
+        ivB64: String,
+        userId: String,
+        passphrase: String,
+    ): JSONObject {
+        val plain = CryptoVault.decryptFromCloudBackup(encryptedPayload, ivB64, userId, passphrase)
+        return JSONObject(plain)
+    }
+
+    suspend fun setLastCheckInDateKey(dateKey: String) = prefs.setLastCheckInDateKey(dateKey)
     suspend fun setThemeMode(mode: ThemeMode) = prefs.setThemeMode(mode)
     suspend fun setLanguage(lang: AppLanguage) = prefs.setLanguage(lang)
     suspend fun setShieldActive(active: Boolean) = prefs.setShieldActive(active)

@@ -16,6 +16,15 @@
 # debugging stack traces.
 #-keepattributes SourceFile,LineNumberTable
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Keep Firestore data models and @Keep annotated classes for R8/ProGuard release builds
+-keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*
+-keep class androidx.annotation.Keep
+-keep @androidx.annotation.Keep class * { *; }
+-keep class com.example.cloud.** { *; }
+-keep class com.example.local.*Entity { *; }
+-keepclassmembers class * {
+    @com.google.firebase.firestore.PropertyName <fields>;
+    @com.google.firebase.firestore.PropertyName <methods>;
+    @com.google.firebase.firestore.DocumentId <fields>;
+    @com.google.firebase.firestore.ServerTimestamp <fields>;
+}

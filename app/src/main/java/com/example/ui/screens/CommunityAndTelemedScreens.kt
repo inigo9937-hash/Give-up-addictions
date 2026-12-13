@@ -397,12 +397,12 @@ fun CommunityAndTelemedScreen(
                                     modifier = Modifier.size(72.dp).clip(CircleShape),
                                 )
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("Dra. Elena Martín", style = MaterialTheme.typography.titleMedium)
+                                    Text("Dra. Elena Martín (Agenda)", style = MaterialTheme.typography.titleMedium)
                                     Text(
                                         if (language == AppLanguage.ES)
-                                            "Psicología Clínica · Videollamada E2E (solo metadata en servidor)"
+                                            "Psicología Clínica · Registro de citas y prueba previa de cámara/audio"
                                         else
-                                            "Clinical Psychology · E2E Video Call (metadata only on server)",
+                                            "Clinical Psychology · Appointment log & pre-visit camera check",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -410,7 +410,7 @@ fun CommunityAndTelemedScreen(
                                         onClick = { showScheduleDialog = true },
                                         modifier = Modifier.testTag("schedule_telemed_button"),
                                     ) {
-                                        Text(if (language == AppLanguage.ES) "Agendar consulta E2E" else "Schedule E2E session")
+                                        Text(if (language == AppLanguage.ES) "Agendar consulta" else "Schedule session")
                                     }
                                 }
                             }
@@ -448,7 +448,7 @@ fun CommunityAndTelemedScreen(
                                                 ) {
                                                     Icon(Icons.Filled.Videocam, contentDescription = null, modifier = Modifier.size(18.dp))
                                                     Spacer(Modifier.size(6.dp))
-                                                    Text(if (language == AppLanguage.ES) "Entrar a sala E2E" else "Join E2E room")
+                                                    Text(if (language == AppLanguage.ES) "Probar cámara/sala" else "Test camera/room")
                                                 }
                                                 OutlinedButton(onClick = { onCancelAppointment(appt.id) }) {
                                                     Text(if (language == AppLanguage.ES) "Cancelar" else "Cancel")
@@ -691,13 +691,23 @@ fun TelemedVideoCallOverlay(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.Filled.Lock, contentDescription = null, tint = SageGlow, modifier = Modifier.size(16.dp))
                     Text(
-                        "E2EE AES-256 · ${appointment.channelName}",
+                        if (language == AppLanguage.ES)
+                            "Pre-consulta local (Preview) · ${appointment.channelName}"
+                        else
+                            "Local pre-visit check (Preview) · ${appointment.channelName}",
                         style = MaterialTheme.typography.labelMedium,
                         color = SageGlow,
                     )
                 }
                 Text(appointment.specialistName, style = MaterialTheme.typography.headlineMedium, color = Color.White)
-                Text(appointment.specialty, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.78f))
+                Text(
+                    if (language == AppLanguage.ES)
+                        "${appointment.specialty} · Prueba de cámara y micro (sin transmisión externa)"
+                    else
+                        "${appointment.specialty} · Local camera & mic check",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.78f),
+                )
             }
 
             Box(

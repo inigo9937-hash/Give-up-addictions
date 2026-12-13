@@ -255,6 +255,7 @@ private fun RebornShell(
     val letters by vm.futureLetters.collectAsStateWithLifecycle()
     val photos by vm.personalPhotos.collectAsStateWithLifecycle()
     val biometrics by vm.biometrics.collectAsStateWithLifecycle()
+    val consumptionLogs by vm.consumptionLogs.collectAsStateWithLifecycle()
     val patternSummary by vm.patternSummary.collectAsStateWithLifecycle()
     val calendarRisks by vm.calendarRisks.collectAsStateWithLifecycle()
     val statusBanner by vm.statusBanner.collectAsStateWithLifecycle()
@@ -406,12 +407,21 @@ private fun RebornShell(
                                         goalTargetEur = prefs.goalTargetEur,
                                         geofences = geofences,
                                         calendarRisks = calendarRisks,
+                                        consumptionLogs = consumptionLogs,
+                                        checkedInToday = prefs.lastCheckInDateKey == vm.todayDateKey(),
                                         onVisualModeChange = { vm.setVisualMode(it) },
                                         onActivateShield = { vm.setShieldMode(true) },
                                         onCheckInDay = { vm.logCleanDay(profile) },
                                         onResetStreak = { vm.resetStreak(profile) },
-                                        onLogCraving = { tr, inten, ther, res ->
-                                            vm.logCravingAndTherapy(tr, inten, ther, res)
+                                        onLogCraving = { tr, inten, ther, res, units ->
+                                            vm.logCravingAndTherapy(tr, inten, ther, res, units, profile)
+                                        },
+                                        onLogConsumption = { units, note, reset ->
+                                            vm.logConsumption(profile, units, note, reset)
+                                        },
+                                        onDeleteConsumptionLog = { vm.deleteConsumptionLog(it) },
+                                        onUpdateBaseline = { type, units, cost ->
+                                            vm.updateConsumptionBaseline(profile, type, units, cost)
                                         },
                                         onCheckGeofences = { vm.checkCurrentLocationGeofences() },
                                         onAddGeofence = { label -> vm.addGeofenceAtCurrentOrManual(label, null, null, 150f) },
@@ -503,10 +513,11 @@ private fun RebornShell(
                                         language = prefs.language,
                                         strings = strings,
                                         prefs = prefs,
-                                        localItemsCount = journal.size + letters.size + photos.size + geofences.size + biometrics.size,
+                                        localItemsCount = journal.size + letters.size + photos.size + geofences.size + biometrics.size + consumptionLogs.size,
                                         backups = (backupsState as? UiState.Success)?.data ?: emptyList(),
                                         onAuthSuccess = onCloudAuthSuccess,
-                                        onCreateBackup = { vm.createCloudBackup(profile.cleanDays.toInt()) },
+                                        onCreateBackup = { pass -> vm.createCloudBackup(profile, pass) },
+                                        onRestoreBackup = { backup, pass -> vm.restoreCloudBackup(backup, profile, pass) },
                                         onSetTheme = { vm.setThemeMode(it) },
                                         onSetLanguage = { vm.setLanguage(it) },
                                         onSetPin = { vm.setPin(it) },

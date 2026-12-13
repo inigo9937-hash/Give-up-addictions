@@ -82,3 +82,14 @@ data class CravingLogEntity(
     val resisted: Boolean = true,
     val recordedAtMillis: Long = System.currentTimeMillis(),
 )
+
+@Entity(tableName = "consumption_logs")
+data class ConsumptionLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val userId: String,
+    val addictionType: String,
+    val unitsConsumed: Int,
+    val triggerNote: String = "",
+    val reductionMode: Boolean = true,
+    val recordedAtMillis: Long = System.currentTimeMillis(),
+)

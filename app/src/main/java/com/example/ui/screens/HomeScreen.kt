@@ -72,11 +72,13 @@ import com.example.cloud.UserProfile
 import com.example.local.AppLanguage
 import com.example.local.CalendarRiskEvent
 import com.example.local.CalendarRiskScanner
+import com.example.local.ConsumptionLogEntity
 import com.example.local.GeofenceManager
 import com.example.local.GeofenceZoneEntity
 import com.example.local.NotificationHelper
 import com.example.local.VisualCompanionMode
 import com.example.ui.RebornStrings
+import com.example.ui.components.ConsumptionControlCard
 import com.example.ui.components.CrystalJarCanvas
 import com.example.ui.components.HybridLayerBadge
 import com.example.ui.components.PhysiologicalAvatarCanvas
@@ -98,11 +100,16 @@ fun HomeScreen(
     goalTargetEur: Double,
     geofences: List<GeofenceZoneEntity>,
     calendarRisks: List<CalendarRiskEvent>,
+    consumptionLogs: List<ConsumptionLogEntity>,
+    checkedInToday: Boolean,
     onVisualModeChange: (VisualCompanionMode) -> Unit,
     onActivateShield: () -> Unit,
     onCheckInDay: () -> Unit,
     onResetStreak: () -> Unit,
-    onLogCraving: (trigger: String, intensity: Int, therapy: String, resisted: Boolean) -> Unit,
+    onLogCraving: (trigger: String, intensity: Int, therapy: String, resisted: Boolean, unitsConsumed: Int) -> Unit,
+    onLogConsumption: (units: Int, triggerNote: String, resetStreak: Boolean) -> Unit,
+    onDeleteConsumptionLog: (Long) -> Unit,
+    onUpdateBaseline: (AddictionType, Int, Double) -> Unit,
     onCheckGeofences: () -> Unit,
     onAddGeofence: (label: String) -> Unit,
     onScanCalendar: () -> Unit,
@@ -112,7 +119,8 @@ fun HomeScreen(
     val context = LocalContext.current
     val cleanDays = profile.cleanDays.toInt()
     val savedEur = cleanDays * profile.dailyCostEur
-    val unitsAvoided = cleanDays * profile.dailyUnits.toInt()
+    val totalLoggedUnits = remember(consumptionLogs) { consumptionLogs.sumOf { it.unitsConsumed } }
+    val unitsAvoided = (cleanDays * profile.dailyUnits.toInt() - totalLoggedUnits).coerceAtLeast(0)
     val addiction = AddictionType.fromRaw(profile.addictionType)
     val stage = TreeStage.forCleanDays(cleanDays)
 
@@ -284,6 +292,7 @@ fun HomeScreen(
             ) {
                 Button(
                     onClick = onCheckInDay,
+                    enabled = !checkedInToday,
                     modifier = Modifier
                         .weight(1f)
                         .height(50.dp)
@@ -291,7 +300,14 @@ fun HomeScreen(
                 ) {
                     Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(6.dp))
-                    Text(strings.checkInButton, maxLines = 1)
+                    Text(
+                        if (checkedInToday) {
+                            if (language == AppLanguage.ES) "Hoy registrado ✓" else "Checked in ✓"
+                        } else {
+                            strings.checkInButton
+                        },
+                        maxLines = 1,
+                    )
                 }
                 OutlinedButton(
                     onClick = { showCravingDialog = true },
@@ -308,6 +324,19 @@ fun HomeScreen(
                     )
                 }
             }
+        }
+
+        // Daily Consumption Counter, Reduction Log & Baseline Editor
+        item {
+            ConsumptionControlCard(
+                profile = profile,
+                addiction = addiction,
+                consumptionLogs = consumptionLogs,
+                language = language,
+                onLogConsumption = onLogConsumption,
+                onDeleteLog = onDeleteConsumptionLog,
+                onUpdateBaseline = onUpdateBaseline,
+            )
         }
 
         // Visual Impact & Consequences Simulator Teaser Card + "Just One" Reality Check
@@ -555,9 +584,10 @@ fun HomeScreen(
     if (showCravingDialog) {
         CravingLogDialog(
             language = language,
+            unitName = if (language == AppLanguage.ES) addiction.unitNameEs else addiction.unitNameEn,
             onDismiss = { showCravingDialog = false },
-            onSave = { trigger, intensity, therapy, resisted ->
-                onLogCraving(trigger, intensity, therapy, resisted)
+            onSave = { trigger, intensity, therapy, resisted, units ->
+                onLogCraving(trigger, intensity, therapy, resisted, units)
                 showCravingDialog = false
             },
         )
@@ -670,7 +700,7 @@ fun HomeScreen(
                             onActivateShield()
                         },
                         onLogResisted = {
-                            onLogCraving("Simulador Solo Uno", 8, "Análisis de impacto", true)
+                            onLogCraving("Simulador Solo Uno", 8, "Análisis de impacto", true, 0)
                             showRelapseSimDialog = false
                         },
                     )
@@ -692,8 +722,9 @@ private fun HeroMetric(value: String, label: String) {
 @Composable
 private fun CravingLogDialog(
     language: AppLanguage,
+    unitName: String,
     onDismiss: () -> Unit,
-    onSave: (String, Int, String, Boolean) -> Unit,
+    onSave: (String, Int, String, Boolean, Int) -> Unit,
 ) {
     val triggers = listOf("Estrés", "Social", "Rutina", "Ubicación", "Aburrimiento")
     val therapies = listOf("Respiración 4-7-8", "Chicle NRT", "Parche NRT", "Agua fría", "Caminata", "Ninguna")
@@ -701,6 +732,7 @@ private fun CravingLogDialog(
     var selectedTherapy by remember { mutableStateOf(therapies.first()) }
     var intensity by remember { mutableFloatStateOf(5f) }
     var resisted by remember { mutableStateOf(true) }
+    var relapseUnits by remember { mutableStateOf("1") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -725,10 +757,31 @@ private fun CravingLogDialog(
                     FilterChip(selected = resisted, onClick = { resisted = true }, label = { Text("Superado") })
                     FilterChip(selected = !resisted, onClick = { resisted = false }, label = { Text("Recaída") })
                 }
+                if (!resisted) {
+                    OutlinedTextField(
+                        value = relapseUnits,
+                        onValueChange = { relapseUnits = it.filter { c -> c.isDigit() }.take(3) },
+                        label = {
+                            Text(
+                                if (language == AppLanguage.ES)
+                                    "Cantidad consumida ($unitName)"
+                                else
+                                    "Amount consumed ($unitName)"
+                            )
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(selectedTrigger, intensity.toInt(), selectedTherapy, resisted) }) {
+            Button(
+                onClick = {
+                    val units = if (resisted) 0 else (relapseUnits.toIntOrNull() ?: 1).coerceIn(1, 100)
+                    onSave(selectedTrigger, intensity.toInt(), selectedTherapy, resisted, units)
+                }
+            ) {
                 Text(if (language == AppLanguage.ES) "Guardar local" else "Save locally")
             }
         },

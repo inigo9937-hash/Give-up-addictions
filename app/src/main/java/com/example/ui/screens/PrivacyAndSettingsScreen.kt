@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Lock
@@ -72,7 +73,8 @@ fun PrivacyAndSettingsScreen(
     localItemsCount: Int,
     backups: List<EncryptedBackup>,
     onAuthSuccess: () -> Unit,
-    onCreateBackup: () -> Unit,
+    onCreateBackup: (passphrase: String) -> Unit,
+    onRestoreBackup: (backup: EncryptedBackup, passphrase: String) -> Unit,
     onSetTheme: (ThemeMode) -> Unit,
     onSetLanguage: (AppLanguage) -> Unit,
     onSetPin: (String) -> Unit,
@@ -84,6 +86,8 @@ fun PrivacyAndSettingsScreen(
 ) {
     val context = LocalContext.current
     var showPinDialog by remember { mutableStateOf(false) }
+    var showBackupUploadDialog by remember { mutableStateOf(false) }
+    var backupToRestore by remember { mutableStateOf<EncryptedBackup?>(null) }
     var showTeenPinDialog by remember { mutableStateOf(false) }
     var pendingTeenEnable by remember { mutableStateOf(true) }
     var showPrivacyPolicyDialog by remember { mutableStateOf(false) }
@@ -167,12 +171,22 @@ fun PrivacyAndSettingsScreen(
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(strings.backupTitle, style = MaterialTheme.typography.titleMedium)
                         Button(
-                            onClick = onCreateBackup,
+                            onClick = { showBackupUploadDialog = true },
                             modifier = Modifier.fillMaxWidth().testTag("create_encrypted_backup_button"),
                         ) {
                             Icon(Icons.Filled.CloudUpload, contentDescription = null)
                             Spacer(Modifier.size(8.dp))
                             Text(if (language == AppLanguage.ES) "Subir backup cifrado AES-256" else "Upload AES-256 encrypted backup")
+                        }
+                        if (backups.isNotEmpty()) {
+                            OutlinedButton(
+                                onClick = { backupToRestore = backups.first() },
+                                modifier = Modifier.fillMaxWidth().testTag("restore_encrypted_backup_button"),
+                            ) {
+                                Icon(Icons.Filled.CloudDownload, contentDescription = null)
+                                Spacer(Modifier.size(8.dp))
+                                Text(if (language == AppLanguage.ES) "Restaurar último backup" else "Restore latest backup")
+                            }
                         }
                         val fmt = SimpleDateFormat("dd MMM · HH:mm", Locale.getDefault())
                         backups.take(3).forEach { b ->
@@ -353,14 +367,102 @@ fun PrivacyAndSettingsScreen(
         )
     }
 
+    if (showBackupUploadDialog) {
+        var pass by remember { mutableStateOf("") }
+        var err by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { showBackupUploadDialog = false },
+            title = { Text(if (language == AppLanguage.ES) "Clave de backup cifrado" else "Encrypted backup passphrase") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = if (language == AppLanguage.ES)
+                            "Crea una clave personal (mínimo 6 caracteres) para cifrar tu copia antes de subirla. Guárdala: no se envía al servidor."
+                        else
+                            "Create a personal passphrase (min 6 chars) to encrypt your backup locally before upload. Keep it safe.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedTextField(
+                        value = pass,
+                        onValueChange = { err = false; pass = it },
+                        label = { Text(if (language == AppLanguage.ES) "Clave de cifrado" else "Passphrase") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        isError = err,
+                        singleLine = true,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (pass.trim().length < 6) {
+                        err = true
+                    } else {
+                        onCreateBackup(pass.trim())
+                        showBackupUploadDialog = false
+                    }
+                }) { Text(if (language == AppLanguage.ES) "Cifrar y subir" else "Encrypt & upload") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBackupUploadDialog = false }) { Text("Cancelar") }
+            },
+        )
+    }
+
+    val restoreTarget = backupToRestore
+    if (restoreTarget != null) {
+        var pass by remember { mutableStateOf("") }
+        val needsPassphrase = restoreTarget.encryptedPayload.startsWith("v2:")
+        AlertDialog(
+            onDismissRequest = { backupToRestore = null },
+            title = { Text(if (language == AppLanguage.ES) "Restaurar copia cifrada" else "Restore encrypted backup") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = if (needsPassphrase) {
+                            if (language == AppLanguage.ES)
+                                "Introduce la clave personal con la que cifraste esta copia."
+                            else
+                                "Enter the personal passphrase used to encrypt this backup."
+                        } else {
+                            if (language == AppLanguage.ES)
+                                "Se restaurarán tus días limpios, hábito y meta personal desde tu copia en la nube."
+                            else
+                                "Your clean days, habit, and personal goal will be restored from cloud backup."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (needsPassphrase) {
+                        OutlinedTextField(
+                            value = pass,
+                            onValueChange = { pass = it },
+                            label = { Text(if (language == AppLanguage.ES) "Clave de respaldo" else "Backup passphrase") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    onRestoreBackup(restoreTarget, pass.trim())
+                    backupToRestore = null
+                }) { Text(if (language == AppLanguage.ES) "Restaurar" else "Restore") }
+            },
+            dismissButton = {
+                TextButton(onClick = { backupToRestore = null }) { Text("Cancelar") }
+            },
+        )
+    }
+
     if (showPrivacyPolicyDialog) {
         AlertDialog(
             onDismissRequest = { showPrivacyPolicyDialog = false },
-            title = { Text("Privacidad y Cumplimiento") },
+            title = { Text("Privacidad, Salud y Cumplimiento") },
             text = {
                 Text(
-                    "• Procesamiento local AES-256 (Android Keystore): Geovallas, ubicación, biometría wearable, fotos, diario, cartas y patrones nunca se envían al servidor.\n\n" +
-                        "• Servidor central (TLS): Solo perfil esencial, rachas por seudónimo, foro, metadata de citas de telemedicina y backups cifrados.\n\n" +
+                    "• Procesamiento local AES-256 (Android Keystore): Geovallas, ubicación, biometría wearable, fotos, diario, cartas, consumo y patrones nunca se envían al servidor.\n\n" +
+                        "• Servidor central (TLS): Solo perfil esencial, rachas por seudónimo, foro/chat moderado, metadata de citas y backups cifrados con tu clave.\n\n" +
+                        "• Aviso de Bienestar (No Médico): Reborn es una herramienta educativa y de apoyo entre pares. No realiza diagnósticos ni sustituye atención médica o psicológica profesional. Ante emergencias llama al 112 o 024.\n\n" +
                         "• Derecho al olvido: Puedes eliminar inmediatamente todos tus registros locales y en la nube desde esta pantalla."
                 )
             },

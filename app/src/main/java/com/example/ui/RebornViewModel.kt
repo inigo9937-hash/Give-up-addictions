@@ -26,6 +26,7 @@ import com.example.cloud.UserProfile
 import com.example.local.AppLanguage
 import com.example.local.BiometricSnapshotEntity
 import com.example.local.CalendarRiskEvent
+import com.example.local.ConsumptionLogEntity
 import com.example.local.CravingLogEntity
 import com.example.local.CryptoVault
 import com.example.local.DecryptedFutureLetter
@@ -55,6 +56,9 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class PatternSummary(
     val totalCravings: Int = 0,
@@ -278,6 +282,9 @@ class RebornViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val cravings: StateFlow<List<CravingLogEntity>> = localRepo.observeCravings(currentUserId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val consumptionLogs: StateFlow<List<ConsumptionLogEntity>> = localRepo.observeConsumptions(currentUserId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val patternSummary: StateFlow<PatternSummary> = cravings.map { logs ->
@@ -654,12 +661,20 @@ class RebornViewModel(
         }
     }
 
+    fun todayDateKey(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
     fun logCleanDay(current: UserProfile) {
         viewModelScope.launch {
+            val today = todayDateKey()
+            if (prefs.value.lastCheckInDateKey == today) {
+                _statusBanner.value = "Ya registraste tu día limpio de hoy. ¡Sigue así!"
+                return@launch
+            }
             val newDays = current.cleanDays.toInt() + 1
             val newStreak = current.currentStreak.toInt() + 1
             val newBest = maxOf(current.bestStreak.toInt(), newStreak)
             val badges = computeBadges(newDays, prefs.value.shieldActive)
+            localRepo.setLastCheckInDateKey(today)
             localRepo.saveLocalProfile(
                 LocalProfileSnapshot(
                     displayName = current.displayName,
@@ -706,6 +721,7 @@ class RebornViewModel(
     fun resetStreak(current: UserProfile) {
         viewModelScope.launch {
             val now = System.currentTimeMillis()
+            localRepo.setLastCheckInDateKey("")
             localRepo.saveLocalProfile(
                 LocalProfileSnapshot(
                     displayName = current.displayName,
@@ -877,24 +893,130 @@ class RebornViewModel(
         }
     }
 
-    fun logCravingAndTherapy(trigger: String, intensity: Int, therapy: String, resisted: Boolean) {
+    fun logCravingAndTherapy(
+        trigger: String,
+        intensity: Int,
+        therapy: String,
+        resisted: Boolean,
+        unitsConsumed: Int = 0,
+        currentProfile: UserProfile? = null,
+    ) {
         viewModelScope.launch {
             localRepo.logCraving(currentUserId, trigger, intensity, therapy, resisted)
-            _statusBanner.value = "Patrón local actualizado ($therapy)."
+            if (!resisted && unitsConsumed > 0) {
+                val habitType = currentProfile?.addictionType ?: AddictionType.TABACO.name
+                localRepo.logConsumption(
+                    userId = currentUserId,
+                    addictionType = habitType,
+                    unitsConsumed = unitsConsumed,
+                    triggerNote = trigger,
+                    reductionMode = true,
+                )
+            }
+            _statusBanner.value = if (!resisted && unitsConsumed > 0) {
+                "Impulso y consumo ($unitsConsumed) registrados localmente."
+            } else {
+                "Patrón local actualizado ($therapy)."
+            }
         }
     }
 
-    fun createCloudBackup(cleanDays: Int) {
+    fun logConsumption(
+        current: UserProfile,
+        units: Int,
+        triggerNote: String,
+        resetStreak: Boolean,
+    ) {
+        val safeUnits = units.coerceIn(1, 500)
+        viewModelScope.launch {
+            localRepo.logConsumption(
+                userId = currentUserId,
+                addictionType = current.addictionType,
+                unitsConsumed = safeUnits,
+                triggerNote = triggerNote,
+                reductionMode = !resetStreak,
+            )
+            if (resetStreak) {
+                resetStreak(current)
+            } else {
+                val unitWord = AddictionType.fromRaw(current.addictionType).unitNameEs
+                _statusBanner.value = "Registrado: $safeUnits $unitWord hoy (modo reducción, racha conservada)."
+            }
+        }
+    }
+
+    fun deleteConsumptionLog(id: Long) {
+        viewModelScope.launch {
+            localRepo.deleteConsumption(currentUserId, id)
+            _statusBanner.value = "Registro de consumo eliminado."
+        }
+    }
+
+    fun updateConsumptionBaseline(
+        current: UserProfile,
+        addictionType: AddictionType,
+        dailyUnits: Int,
+        dailyCostEur: Double,
+    ) {
+        val safeUnits = dailyUnits.coerceIn(1, 500)
+        val safeCost = dailyCostEur.coerceIn(0.5, 1000.0)
+        viewModelScope.launch {
+            localRepo.saveLocalProfile(
+                LocalProfileSnapshot(
+                    displayName = current.displayName,
+                    addictionType = addictionType.name,
+                    dailyUnits = safeUnits,
+                    dailyCostEur = safeCost,
+                    startDateMillis = current.startDateMillis,
+                    cleanDays = current.cleanDays.toInt(),
+                    currentStreak = current.currentStreak.toInt(),
+                    bestStreak = current.bestStreak.toInt(),
+                    unlockedBadges = current.unlockedBadges,
+                    notificationsEnabled = current.notificationsEnabled,
+                    reminderHour = current.reminderHour.toInt(),
+                    onboardingCompleted = true,
+                )
+            )
+            if (isAuthenticated && cloudRepo != null) {
+                cloudRepo.saveUserProfile(
+                    displayName = current.displayName,
+                    email = current.email ?: userEmailHint,
+                    addictionType = addictionType,
+                    dailyUnits = safeUnits,
+                    dailyCostEur = safeCost,
+                    startDateMillis = current.startDateMillis,
+                    cleanDays = current.cleanDays.toInt(),
+                    currentStreak = current.currentStreak.toInt(),
+                    bestStreak = current.bestStreak.toInt(),
+                    unlockedBadges = current.unlockedBadges,
+                    notificationsEnabled = current.notificationsEnabled,
+                    reminderHour = current.reminderHour.toInt(),
+                    onboardingCompleted = true,
+                )
+            }
+            _statusBanner.value = "Consumo base actualizado: $safeUnits ${addictionType.unitNameEs}/día."
+        }
+    }
+
+    fun createCloudBackup(current: UserProfile, passphrase: String) {
         val repo = cloudRepo
         if (!isAuthenticated || repo == null) {
             _statusBanner.value = "Conecta tu cuenta de Google para subir backups cifrados."
             return
         }
         viewModelScope.launch {
-            val count = journalEntries.value.size + futureLetters.value.size + cravings.value.size + geofences.value.size
+            val count = journalEntries.value.size + futureLetters.value.size + cravings.value.size +
+                geofences.value.size + consumptionLogs.value.size
             val (cipherB64, ivB64) = localRepo.buildEncryptedBackupBlob(
                 userId = currentUserId,
-                cleanDays = cleanDays,
+                passphrase = passphrase,
+                addictionType = current.addictionType,
+                dailyUnits = current.dailyUnits.toInt(),
+                dailyCostEur = current.dailyCostEur,
+                cleanDays = current.cleanDays.toInt(),
+                bestStreak = current.bestStreak.toInt(),
+                goalTitle = prefs.value.goalTitle,
+                goalTargetEur = prefs.value.goalTargetEur,
                 journalCount = journalEntries.value.size,
                 lettersCount = futureLetters.value.size,
                 cravingsCount = cravings.value.size,
@@ -905,6 +1027,65 @@ class RebornViewModel(
                 "Backup cifrado AES-256 subido a la nube."
             } else {
                 res.exceptionOrNull()?.localizedMessage ?: "Error al subir backup"
+            }
+        }
+    }
+
+    fun restoreCloudBackup(backup: EncryptedBackup, current: UserProfile, passphrase: String) {
+        viewModelScope.launch {
+            try {
+                val json = localRepo.decryptBackupPayload(
+                    encryptedPayload = backup.encryptedPayload,
+                    ivB64 = backup.ivBase64,
+                    userId = currentUserId,
+                    passphrase = passphrase,
+                )
+                val restoredDays = json.optInt("cleanDays", current.cleanDays.toInt()).coerceAtLeast(0)
+                val restoredBest = maxOf(current.bestStreak.toInt(), json.optInt("bestStreak", restoredDays))
+                val restoredUnits = json.optInt("dailyUnits", current.dailyUnits.toInt()).coerceIn(1, 500)
+                val restoredCost = json.optDouble("dailyCostEur", current.dailyCostEur).coerceIn(0.5, 1000.0)
+                val restoredHabit = AddictionType.fromRaw(json.optString("addictionType", current.addictionType))
+                val restoredGoalTitle = json.optString("goalTitle", prefs.value.goalTitle).ifBlank { prefs.value.goalTitle }
+                val restoredGoalTarget = json.optDouble("goalTargetEur", prefs.value.goalTargetEur).coerceIn(20.0, 250_000.0)
+                val badges = computeBadges(restoredDays, prefs.value.shieldActive)
+
+                localRepo.savePersonalGoal(restoredGoalTitle, restoredGoalTarget)
+                localRepo.saveLocalProfile(
+                    LocalProfileSnapshot(
+                        displayName = current.displayName,
+                        addictionType = restoredHabit.name,
+                        dailyUnits = restoredUnits,
+                        dailyCostEur = restoredCost,
+                        startDateMillis = current.startDateMillis,
+                        cleanDays = restoredDays,
+                        currentStreak = restoredDays,
+                        bestStreak = restoredBest,
+                        unlockedBadges = badges,
+                        notificationsEnabled = current.notificationsEnabled,
+                        reminderHour = current.reminderHour.toInt(),
+                        onboardingCompleted = true,
+                    )
+                )
+                if (isAuthenticated && cloudRepo != null) {
+                    cloudRepo.saveUserProfile(
+                        displayName = current.displayName,
+                        email = current.email ?: userEmailHint,
+                        addictionType = restoredHabit,
+                        dailyUnits = restoredUnits,
+                        dailyCostEur = restoredCost,
+                        startDateMillis = current.startDateMillis,
+                        cleanDays = restoredDays,
+                        currentStreak = restoredDays,
+                        bestStreak = restoredBest,
+                        unlockedBadges = badges,
+                        notificationsEnabled = current.notificationsEnabled,
+                        reminderHour = current.reminderHour.toInt(),
+                        onboardingCompleted = true,
+                    )
+                }
+                _statusBanner.value = "Backup restaurado: $restoredDays días limpios y meta '$restoredGoalTitle'."
+            } catch (e: Exception) {
+                _statusBanner.value = e.localizedMessage ?: "Clave incorrecta o backup dañado."
             }
         }
     }

@@ -1,10 +1,14 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -12,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,6 +25,8 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.LocalHospital
 import androidx.compose.material.icons.filled.MedicalInformation
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -32,6 +39,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -40,16 +48,29 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.cloud.AddictionType
 import com.example.local.AppLanguage
 import com.example.ui.theme.DawnAmber
 import com.example.ui.theme.SageGlow
 import com.example.ui.theme.TerracottaAlert
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 private data class DeteriorationStageInfo(
     val shortLabelEs: String,
@@ -231,6 +252,11 @@ fun DiseasesAndDeteriorationCard(
                 }
             }
 
+            // Optical Distortion & Blindness Risk Simulation for Tobacco
+            if (selectedType == AddictionType.TABACO) {
+                TobaccoBlindnessSimulationBanner(language = language)
+            }
+
             // Disease Cards for selected addiction
             Text(
                 text = if (language == AppLanguage.ES)
@@ -336,6 +362,226 @@ fun DiseasesAndDeteriorationCard(
                     color = Color.White.copy(alpha = 0.62f),
                 )
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TobaccoBlindnessSimulationBanner(language: AppLanguage) {
+    var simulateDamage by remember { mutableStateOf(true) }
+    val distortionFactor by animateFloatAsState(
+        targetValue = if (simulateDamage) 1f else 0f,
+        animationSpec = tween(durationMillis = 360),
+        label = "vision_distortion_factor",
+    )
+
+    val warningHeadline = if (language == AppLanguage.ES) {
+        "FUMAR DAÑA TU RETINA Y PUEDE PROVOCAR CEGUERA"
+    } else {
+        "SMOKING DAMAGES YOUR RETINA AND CAN CAUSE BLINDNESS"
+    }
+    val words = remember(warningHeadline) { warningHeadline.split(" ") }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(0xFF070908))
+            .border(
+                1.dp,
+                if (simulateDamage) TerracottaAlert.copy(alpha = 0.55f) else SageGlow.copy(alpha = 0.45f),
+                RoundedCornerShape(18.dp),
+            )
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(
+                    imageVector = if (simulateDamage) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                    contentDescription = null,
+                    tint = if (simulateDamage) TerracottaAlert else SageGlow,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = if (language == AppLanguage.ES)
+                        "Simulación visual: riesgo de ceguera"
+                    else
+                        "Visual simulation: blindness risk",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color.White,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(50))
+                    .background(if (simulateDamage) SageGlow.copy(alpha = 0.25f) else TerracottaAlert.copy(alpha = 0.3f))
+                    .clickable { simulateDamage = !simulateDamage }
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .testTag("tobacco_blindness_sim_toggle"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (simulateDamage) {
+                        if (language == AppLanguage.ES) "Aclarar vista" else "Clear view"
+                    } else {
+                        if (language == AppLanguage.ES) "Simular daño" else "Simulate harm"
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF0D1110))
+                .padding(horizontal = 12.dp, vertical = 18.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            // Warped Amsler grid lines + central macular scotoma fog
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val w = size.width
+                val h = size.height
+                val rows = 4
+                val cols = 8
+                val gridColor = Color.White.copy(alpha = 0.08f + 0.06f * distortionFactor)
+                for (r in 1 until rows) {
+                    val baseY = (h / rows) * r
+                    val path = Path().apply {
+                        moveTo(0f, baseY)
+                        val segments = 12
+                        for (s in 1..segments) {
+                            val x = (w / segments) * s
+                            val warp = sin((s / segments.toFloat()) * Math.PI * 2.0 + r).toFloat() * 7f * distortionFactor
+                            lineTo(x, baseY + warp)
+                        }
+                    }
+                    drawPath(path, color = gridColor, style = Stroke(width = 1.5f))
+                }
+                for (c in 1 until cols) {
+                    val baseX = (w / cols) * c
+                    val warp = sin(c.toDouble()).toFloat() * 6f * distortionFactor
+                    drawLine(
+                        color = gridColor,
+                        start = Offset(baseX, 0f),
+                        end = Offset(baseX + warp, h),
+                        strokeWidth = 1.5f,
+                    )
+                }
+
+                if (distortionFactor > 0.05f) {
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color.Black.copy(alpha = 0.72f * distortionFactor),
+                                Color(0xFF1A0E0C).copy(alpha = 0.35f * distortionFactor),
+                                Color.Transparent,
+                            ),
+                            center = Offset(w * 0.52f, h * 0.5f),
+                            radius = (w * 0.42f).coerceAtLeast(1f),
+                        ),
+                    )
+                }
+            }
+
+            // Chromatic/astigmatic ghost layer 1
+            if (distortionFactor > 0.02f) {
+                DistortedWarningParagraph(
+                    words = words,
+                    distortionFactor = distortionFactor,
+                    textColor = TerracottaAlert.copy(alpha = 0.45f * distortionFactor),
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                x = (-3.5.dp.toPx() * distortionFactor).roundToInt(),
+                                y = (-1.5.dp.toPx() * distortionFactor).roundToInt(),
+                            )
+                        }
+                        .blur((2.8f * distortionFactor).dp, edgeTreatment = BlurredEdgeTreatment.Unbounded),
+                )
+                // Chromatic/astigmatic ghost layer 2
+                DistortedWarningParagraph(
+                    words = words,
+                    distortionFactor = distortionFactor,
+                    textColor = DawnAmber.copy(alpha = 0.38f * distortionFactor),
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                x = (3.5.dp.toPx() * distortionFactor).roundToInt(),
+                                y = (2.dp.toPx() * distortionFactor).roundToInt(),
+                            )
+                        }
+                        .blur((3.5f * distortionFactor).dp, edgeTreatment = BlurredEdgeTreatment.Unbounded),
+                )
+            }
+
+            // Primary warped / blurred foreground text
+            DistortedWarningParagraph(
+                words = words,
+                distortionFactor = distortionFactor,
+                textColor = Color.White.copy(alpha = 1f - 0.32f * distortionFactor),
+                modifier = Modifier.blur(
+                    radius = (2.2f * distortionFactor).dp,
+                    edgeTreatment = BlurredEdgeTreatment.Unbounded,
+                ),
+            )
+        }
+
+        Text(
+            text = if (language == AppLanguage.ES)
+                "La degeneración macular y las cataratas distorsionan y oscurecen el centro de tu lectura. Dejar de fumar frena el daño vascular ocular."
+            else
+                "Macular degeneration & cataracts warp and darken central sight. Quitting smoking halts ocular blood-vessel damage.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Color.White.copy(alpha = 0.76f),
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DistortedWarningParagraph(
+    words: List<String>,
+    distortionFactor: Float,
+    textColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        words.forEachIndexed { index, word ->
+            val yWave = sin(index * 1.35) * 3.5 * distortionFactor
+            val tilt = (if (index % 2 == 0) 1f else -1f) * ((index % 3) + 1) * 1.4f * distortionFactor
+            val centerDistance = kotlin.math.abs(index - words.size / 2f)
+            val centralScotomaAlpha = if (centerDistance < 1.8f) 1f - 0.42f * distortionFactor else 1f
+            Text(
+                text = word,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (0.4f + 1.4f * distortionFactor).sp,
+                ),
+                color = textColor,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .offset(y = yWave.dp)
+                    .rotate(tilt)
+                    .alpha(centralScotomaAlpha),
+            )
         }
     }
 }
@@ -519,6 +765,17 @@ private fun diseasesFor(type: AddictionType): List<AssociatedDisease> = when (ty
             mechanismEn = "Chronic vasoconstriction starves gums and distal microvessels of oxygen.",
             consequencesEs = "Pérdida prematura de piezas dentales, cicatrización lenta y dolor en piernas al caminar.",
             consequencesEn = "Early tooth loss, slow wound healing & leg pain when walking.",
+        ),
+        AssociatedDisease(
+            nameEs = "Degeneración Macular y Riesgo de Ceguera",
+            nameEn = "Macular Degeneration & Blindness Risk",
+            riskEs = "Muy alto",
+            riskEn = "Very high",
+            stageMinIndex = 1,
+            mechanismEs = "El humo reduce el oxígeno en la retina y acelera el estrés oxidativo en el cristalino y la mácula.",
+            mechanismEn = "Tobacco toxins starve the retina of oxygen and accelerate oxidative damage to the lens and macula.",
+            consequencesEs = "Visión central borrosa, líneas rectas distorsionadas, manchas oscuras al leer, cataratas tempranas y pérdida visual irreversible.",
+            consequencesEn = "Blurred central vision, warped straight lines, dark reading spots, early cataracts & irreversible sight loss.",
         ),
     )
 

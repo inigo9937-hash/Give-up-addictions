@@ -67,6 +67,7 @@ data class LocalSecurityPrefs(
     val localGuestEnabled: Boolean = false,
     val goalTitle: String = "Viaje de recompensa",
     val goalTargetEur: Double = 1200.0,
+    val lastCheckInDateKey: String = "",
     val localProfile: LocalProfileSnapshot = LocalProfileSnapshot(),
 )
 
@@ -84,6 +85,7 @@ class LocalPreferences(private val context: Context) {
         val LOCAL_GUEST_ENABLED = booleanPreferencesKey("local_guest_enabled")
         val GOAL_TITLE = stringPreferencesKey("goal_title")
         val GOAL_TARGET_EUR = doublePreferencesKey("goal_target_eur")
+        val LAST_CHECK_IN_DATE = stringPreferencesKey("last_check_in_date")
 
         val PROFILE_NAME = stringPreferencesKey("lp_name")
         val PROFILE_ADDICTION = stringPreferencesKey("lp_addiction")
@@ -115,6 +117,7 @@ class LocalPreferences(private val context: Context) {
             localGuestEnabled = p[Keys.LOCAL_GUEST_ENABLED] ?: false,
             goalTitle = p[Keys.GOAL_TITLE] ?: "Viaje de recompensa",
             goalTargetEur = p[Keys.GOAL_TARGET_EUR] ?: 1200.0,
+            lastCheckInDateKey = p[Keys.LAST_CHECK_IN_DATE] ?: "",
             localProfile = LocalProfileSnapshot(
                 displayName = p[Keys.PROFILE_NAME] ?: "Fénix",
                 addictionType = p[Keys.PROFILE_ADDICTION] ?: AddictionType.TABACO.name,
@@ -193,6 +196,10 @@ class LocalPreferences(private val context: Context) {
 
     suspend fun setRiskKeywords(csv: String) {
         context.rebornDataStore.edit { it[Keys.RISK_KEYWORDS] = csv }
+    }
+
+    suspend fun setLastCheckInDateKey(dateKey: String) {
+        context.rebornDataStore.edit { it[Keys.LAST_CHECK_IN_DATE] = dateKey }
     }
 
     suspend fun clearAll() {
